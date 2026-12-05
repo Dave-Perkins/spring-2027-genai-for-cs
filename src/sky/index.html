@@ -1,0 +1,496 @@
+<title>Question Sky</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+  /* Layout: the whole screen is a night sky. Each question is a star, colored by topic, and lines
+     join related questions. A card at the bottom shows the chosen question and the questions it is
+     linked to; choosing one flies the camera along the line. Two buttons at the top right give the
+     whole sky and a plain list.
+     Dark only, on purpose: it is a sky. PROTOTYPE: the questions below are invented. */
+  :root {
+    --page: #070b10;
+    --card: rgba(16, 23, 30, 0.92);
+    --card-line: #2b3a47;
+    --fg: #e9eef2;
+    --muted: #9aa8b4;
+    --chip: #1a2530;
+    --chip-line: #33465a;
+    --accent: #8fb8ff;
+    --font-body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "IBM Plex Mono", "SF Mono", Menlo, Consolas, monospace;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { background: var(--page); color: var(--fg); font-family: var(--font-body); font-size: 16px; line-height: 1.4; overflow: hidden; overscroll-behavior: none; }
+  p { margin: 0; }
+  #sky { position: fixed; left: 0; top: 0; width: 100%; height: 100%; touch-action: none; display: block; cursor: grab; }
+  #sky.dragging { cursor: grabbing; }
+
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .bar { position: fixed; top: max(12px, env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); display: flex; gap: 8px; z-index: 3; }
+  .bar button { background: var(--card); border: 1px solid var(--card-line); border-radius: 999px; min-height: 44px; padding: 0 16px; font-weight: 500; }
+  .tag { position: fixed; top: max(12px, env(safe-area-inset-top, 0px)); left: max(12px, env(safe-area-inset-left, 0px)); z-index: 3; font-family: var(--font-mono); font-size: 0.75rem; color: var(--muted); background: var(--card); border: 1px solid var(--card-line); border-radius: 999px; padding: 6px 12px; max-width: 46vw; }
+
+  .card { position: fixed; z-index: 2; left: 50%; transform: translateX(-50%); bottom: max(12px, env(safe-area-inset-bottom, 0px)); width: min(680px, calc(100% - 24px)); max-height: 46vh; overflow-y: auto; background: var(--card); border: 1px solid var(--card-line); border-radius: 14px; padding: 14px 16px; display: grid; gap: 10px; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  .topic { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.07em; font-weight: 600; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 8px currentColor; background: currentColor; }
+  .qtext { font-size: 1.3rem; line-height: 1.3; font-weight: 500; text-wrap: pretty; }
+  .hint { color: var(--muted); }
+  .lbl { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-weight: 600; }
+  .links { display: grid; gap: 6px; }
+  .links button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; text-align: left; background: var(--chip); border: 1px solid var(--chip-line); border-radius: 10px; padding: 9px 12px; min-height: 44px; }
+  .links .go { color: var(--muted); font-family: var(--font-mono); }
+
+  .list { position: fixed; z-index: 4; inset: 0; background: rgba(7, 11, 16, 0.96); overflow-y: auto; padding: max(16px, env(safe-area-inset-top, 0px)) 16px 40px; }
+  .list .inner { max-width: 680px; margin: 0 auto; display: grid; gap: 18px; }
+  .list .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .list h2 { margin: 0; font-size: 1.2rem; font-weight: 600; }
+  .list .close { background: var(--chip); border: 1px solid var(--chip-line); border-radius: 999px; min-height: 44px; padding: 0 16px; }
+  .group { display: grid; gap: 6px; }
+  .group button { text-align: left; background: var(--chip); border: 1px solid var(--chip-line); border-radius: 10px; padding: 10px 12px; min-height: 44px; }
+  [hidden] { display: none !important; }
+</style>
+
+<canvas id="sky" role="img" aria-label="A night sky in which each star is a question. The List button gives the same questions as text."></canvas>
+<div class="tag">Prototype: invented questions</div>
+<div class="bar">
+  <button type="button" id="whole">Whole sky</button>
+  <button type="button" id="listbtn">List</button>
+</div>
+
+<div class="card" id="card" aria-live="polite"></div>
+
+<div class="list" id="list" hidden>
+  <div class="inner">
+    <div class="head"><h2>All questions</h2><button type="button" class="close" id="listclose">Back to the sky</button></div>
+    <div id="groups" style="display: grid; gap: 18px;"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---- data ---------------------------------------------------------------
+  // PROTOTYPE: invented questions. Later these come from the approved tab of the responses Sheet,
+  // one row per question with its topic and the questions it links to.
+  var TOPICS = [
+    { name: "How models work",    color: "#8fb8ff" },
+    { name: "Coding with AI",     color: "#7fe0b0" },
+    { name: "Learning",           color: "#ffd27a" },
+    { name: "Ethics and society", color: "#ff9f9a" },
+    { name: "Careers",            color: "#c9a6ff" }
+  ];
+  var NO_TOPIC = { name: "Not yet grouped", color: "#aab4bd" };
+  // [id, topic index or -1, text]
+  var QUESTIONS = [
+    [1, 0, "What is actually happening inside a language model when it answers a question?"],
+    [2, 0, "What is a token, and why do models count in tokens instead of words?"],
+    [3, 0, "Why do models sometimes make things up with total confidence?"],
+    [4, 0, "How is a model trained, and what does it mean that training has a cutoff date?"],
+    [5, 0, "What is the difference between a model and a chatbot built on top of it?"],
+    [6, 0, "Why does the same prompt give a different answer each time?"],
+    [7, 1, "When should I let AI write code, and when should I write it myself?"],
+    [8, 1, "How do I check that AI-written code is actually correct?"],
+    [9, 1, "What makes a good prompt for a programming task?"],
+    [10, 1, "Can AI help me understand a large codebase I did not write?"],
+    [11, 1, "How do coding agents differ from autocomplete?"],
+    [12, 1, "Will debugging skills still matter if AI can find bugs?"],
+    [13, 2, "How can I use AI to learn without letting it do my thinking for me?"],
+    [14, 2, "Where is the line between getting help and cheating?"],
+    [15, 2, "Can AI be a good tutor for theory courses, like proofs?"],
+    [16, 2, "How do I know when I really understand something, and when the AI just explained it well?"],
+    [17, 2, "Will we be allowed to use AI on assignments in this course?"],
+    [18, 3, "Who is responsible when AI-written code causes harm?"],
+    [19, 3, "Whose work were these models trained on, and is that fair?"],
+    [20, 3, "How much energy does all of this use?"],
+    [21, 3, "Can a model be biased, and how would we detect it?"],
+    [22, 3, "What should never be pasted into a chatbot?"],
+    [23, 4, "Will there still be jobs for new programmers in five years?"],
+    [24, 4, "Which CS skills become more valuable because of AI?"],
+    [25, 4, "How are companies actually using these tools today?"],
+    [26, 4, "Should I mention AI tools on my resume?"],
+    [27, -1, "Is it possible to run a model on my own laptop?"],
+    [28, -1, "What surprised you most about these tools?"]
+  ];
+  // links between questions in different topics; links inside a topic are drawn automatically
+  var CROSS = [[3, 8], [8, 18], [7, 13], [12, 24], [3, 16], [4, 19], [11, 25], [6, 9], [14, 22]];
+  // -------------------------------------------------------------------------
+
+  function $(id) { return document.getElementById(id); }
+  function make(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function rng(seed) {          // a small repeatable random source, so the sky looks the same each visit
+    return function () {
+      seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+      var t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function ease(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  // ---- lay out the sky ----------------------------------------------------
+  var rand = rng(290);
+  var stars = [], byId = {}, links = [];
+  TOPICS.forEach(function (t, i) {
+    var a = -Math.PI / 2 + i * 2 * Math.PI / TOPICS.length;
+    t.x = 540 * Math.cos(a);
+    t.y = 390 * Math.sin(a);
+  });
+  (function place() {
+    var counts = {}, seen = {}, loose = 0;
+    QUESTIONS.forEach(function (q) { counts[q[1]] = (counts[q[1]] || 0) + 1; });
+    QUESTIONS.forEach(function (q) {
+      var s = { id: q[0], topic: q[1] >= 0 ? TOPICS[q[1]] : NO_TOPIC, text: q[2], near: [], phase: rand() * 6.28, speed: 0.6 + rand() * 0.9 };
+      if (q[1] >= 0) {
+        var k = seen[q[1]] = (seen[q[1]] || 0) + 1;
+        var ang = k * 2.39996 + q[1] * 1.3;
+        var rad = 52 + 118 * Math.sqrt((k - 0.5) / counts[q[1]]);
+        s.x = s.topic.x + rad * Math.cos(ang) + (rand() - 0.5) * 24;
+        s.y = s.topic.y + rad * Math.sin(ang) + (rand() - 0.5) * 24;
+      } else {                   // not grouped yet: drifting near the middle, joined to nothing
+        s.x = -70 + 150 * loose + (rand() - 0.5) * 30;
+        s.y = 40 + (loose % 2 ? -70 : 60) + (rand() - 0.5) * 30;
+        loose += 1;
+      }
+      stars.push(s);
+      byId[s.id] = s;
+    });
+  })();
+  function join(a, b, cross) {
+    links.push({ a: a, b: b, cross: cross });
+    a.near.push(b); b.near.push(a);
+  }
+  // inside each topic, join the stars with the shortest set of lines that connects them all
+  TOPICS.forEach(function (t) {
+    var group = stars.filter(function (s) { return s.topic === t; });
+    if (group.length < 2) return;
+    var inTree = [group[0]], rest = group.slice(1);
+    while (rest.length) {
+      var best = null;
+      inTree.forEach(function (u) {
+        rest.forEach(function (v) {
+          var d = (u.x - v.x) * (u.x - v.x) + (u.y - v.y) * (u.y - v.y);
+          if (!best || d < best.d) best = { u: u, v: v, d: d };
+        });
+      });
+      join(best.u, best.v, false);
+      inTree.push(best.v);
+      rest.splice(rest.indexOf(best.v), 1);
+    }
+  });
+  CROSS.forEach(function (pair) { if (byId[pair[0]] && byId[pair[1]]) join(byId[pair[0]], byId[pair[1]], true); });
+
+  var dust = [];                 // far-off background stars
+  (function () {
+    var r2 = rng(7);
+    for (var i = 0; i < 420; i++) dust.push({ x: (r2() - 0.5) * 3600, y: (r2() - 0.5) * 2800, r: 0.4 + r2() * 1.1, a: 0.15 + r2() * 0.45 });
+  })();
+
+  // ---- camera -------------------------------------------------------------
+  var canvas = $("sky"), ctx = canvas.getContext("2d");
+  var W = 0, H = 0;
+  var cam = { x: 0, y: 0, z: 0.5, off: 0 };     // off: how far above center the focus sits, in pixels
+  var flight = null, selected = null, spark = null;
+  var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function sx(wx) { return (wx - cam.x) * cam.z + W / 2; }
+  function sy(wy) { return (wy - cam.y) * cam.z + H / 2 - cam.off; }
+  function focusZoom() { return clamp(Math.min(W, H) / 520, 0.95, 1.8); }
+  function fitZoom() {
+    var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    stars.forEach(function (s) { x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); y0 = Math.min(y0, s.y); y1 = Math.max(y1, s.y); });
+    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Math.min(W / (x1 - x0 + 160), (H - 150) / (y1 - y0 + 160)) };
+  }
+
+  function fly(x, y, z, off, from, to) {
+    if (still) { cam.x = x; cam.y = y; cam.z = z; cam.off = off; flight = null; spark = null; return; }
+    var dist = Math.sqrt((x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y)) * Math.min(cam.z, z);
+    flight = { t0: performance.now(), T: clamp(650 + dist * 0.9, 750, 1900),
+               x0: cam.x, y0: cam.y, z0: cam.z, o0: cam.off, x1: x, y1: y, z1: z, o1: off,
+               dip: clamp(dist / 2200, 0, 0.42) };
+    spark = from && to ? { a: from, b: to } : null;
+  }
+
+  function choose(star) {
+    var from = selected;
+    selected = star;
+    var linked = from && from.near.indexOf(star) >= 0;
+    fly(star.x, star.y, focusZoom(), H * 0.22, linked ? from : null, linked ? star : null);
+    showCard();
+  }
+  function wholeSky() {
+    selected = null;
+    var f = fitZoom();
+    fly(f.x, f.y, f.z, 40, null, null);
+    showCard();
+  }
+
+  // ---- the card -----------------------------------------------------------
+  function showCard() {
+    var card = $("card");
+    card.textContent = "";
+    card.scrollTop = 0;
+    if (!selected) {
+      card.appendChild(make("p", "qtext", "Every star is a question someone asked."));
+      card.appendChild(make("p", "hint", "Tap a star to read it. Then follow a line to a related question."));
+      return;
+    }
+    var topic = make("div", "topic");
+    topic.style.color = selected.topic.color;
+    topic.appendChild(make("span", "dot"));
+    topic.appendChild(make("span", "", selected.topic.name));
+    card.appendChild(topic);
+    card.appendChild(make("p", "qtext", selected.text));
+    if (!selected.near.length) {
+      card.appendChild(make("p", "hint", "This question has not been linked to others yet."));
+      return;
+    }
+    card.appendChild(make("span", "lbl", "Follow a line to"));
+    var box = make("div", "links");
+    selected.near.forEach(function (n) {
+      var b = make("button");
+      b.type = "button";
+      var d = make("span", "dot");
+      d.style.color = n.topic.color;
+      b.appendChild(d);
+      b.appendChild(make("span", "", n.text));
+      b.appendChild(make("span", "go", "→"));
+      b.addEventListener("click", function () { choose(n); });
+      box.appendChild(b);
+    });
+    card.appendChild(box);
+  }
+
+  // ---- drawing ------------------------------------------------------------
+  function short(text) { return text.length > 34 ? text.slice(0, 32).replace(/\s+\S*$/, "") + "…" : text; }
+
+  function draw(now) {
+    if (flight) {
+      var u = (now - flight.t0) / flight.T;
+      if (u >= 1) {
+        cam.x = flight.x1; cam.y = flight.y1; cam.z = flight.z1; cam.off = flight.o1;
+        flight = null; spark = null;
+      } else {
+        var e = ease(u);
+        cam.x = lerp(flight.x0, flight.x1, e);
+        cam.y = lerp(flight.y0, flight.y1, e);
+        cam.off = lerp(flight.o0, flight.o1, e);
+        cam.z = Math.exp(lerp(Math.log(flight.z0), Math.log(flight.z1), e)) * (1 - flight.dip * Math.sin(Math.PI * u));
+      }
+    }
+    ctx.clearRect(0, 0, W, H);
+
+    // far stars move less than near ones, which gives the flight its depth
+    var zb = 0.55 + cam.z * 0.18;
+    for (var i = 0; i < dust.length; i++) {
+      var d = dust[i];
+      var px = (d.x - cam.x * 0.3) * zb + W / 2, py = (d.y - cam.y * 0.3) * zb + H / 2;
+      if (px < -4 || px > W + 4 || py < -4 || py > H + 4) continue;
+      ctx.fillStyle = "rgba(200, 215, 235, " + d.a + ")";
+      ctx.beginPath(); ctx.arc(px, py, d.r, 0, 6.2832); ctx.fill();
+    }
+
+    // lines
+    ctx.lineCap = "round";
+    links.forEach(function (l) {
+      var hot = selected && (l.a === selected || l.b === selected);
+      ctx.strokeStyle = hot ? "rgba(235, 242, 250, 0.85)" : (l.cross ? "rgba(190, 205, 225, 0.16)" : "rgba(190, 205, 225, 0.3)");
+      ctx.lineWidth = hot ? 1.8 : 1;
+      ctx.beginPath(); ctx.moveTo(sx(l.a.x), sy(l.a.y)); ctx.lineTo(sx(l.b.x), sy(l.b.y)); ctx.stroke();
+    });
+
+    // topic names, strongest when zoomed out
+    var fade = clamp((1.25 - cam.z) / 0.6, 0.18, 0.85);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.font = '600 ' + clamp(11 + cam.z * 6, 12, 18) + 'px "IBM Plex Sans", Arial, sans-serif';
+    TOPICS.forEach(function (t) {
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = t.color;
+      ctx.fillText(t.name.toUpperCase(), sx(t.x), sy(t.y - 205));
+    });
+    ctx.globalAlpha = 1;
+
+    // stars
+    var base = 3 + 2 * Math.min(cam.z, 2);
+    stars.forEach(function (s) {
+      var x = sx(s.x), y = sy(s.y);
+      if (x < -60 || x > W + 60 || y < -60 || y > H + 60) return;
+      var isSel = s === selected, isNear = selected && selected.near.indexOf(s) >= 0;
+      var tw = still ? 1 : 0.86 + 0.14 * Math.sin(now / 1000 * s.speed + s.phase);
+      var r = base * (isSel ? 1.9 : isNear ? 1.35 : 1);
+      var g = ctx.createRadialGradient(x, y, 0, x, y, r * 4.2);
+      g.addColorStop(0, s.topic.color); g.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.globalAlpha = (isSel ? 0.55 : 0.3) * tw;
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, r * 4.2, 0, 6.2832); ctx.fill();
+      ctx.globalAlpha = tw;
+      ctx.fillStyle = s.topic.color;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+      ctx.beginPath(); ctx.arc(x, y, r * 0.42, 0, 6.2832); ctx.fill();
+      if (isSel) {
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.85)"; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(x, y, r + 7, 0, 6.2832); ctx.stroke();
+      }
+    });
+
+    // the first words of each linked question, so you can see where a line leads
+    if (selected && cam.z > 0.75 && !flight) {
+      ctx.font = '500 13px "IBM Plex Sans", Arial, sans-serif';
+      ctx.textBaseline = "middle";
+      selected.near.forEach(function (n) {
+        var x = sx(n.x), y = sy(n.y);
+        var right = x < W * 0.62;
+        ctx.textAlign = right ? "left" : "right";
+        ctx.fillStyle = "rgba(233, 238, 242, 0.82)";
+        ctx.fillText(short(n.text), x + (right ? 14 : -14), y - 14);
+      });
+    }
+
+    // a spark that rides the line during a flight
+    if (flight && spark) {
+      var uu = ease(clamp((now - flight.t0) / flight.T, 0, 1));
+      var qx = sx(lerp(spark.a.x, spark.b.x, uu)), qy = sy(lerp(spark.a.y, spark.b.y, uu));
+      var sg = ctx.createRadialGradient(qx, qy, 0, qx, qy, 18);
+      sg.addColorStop(0, "rgba(255, 255, 255, 0.95)"); sg.addColorStop(1, "rgba(255, 255, 255, 0)");
+      ctx.fillStyle = sg;
+      ctx.beginPath(); ctx.arc(qx, qy, 18, 0, 6.2832); ctx.fill();
+    }
+    requestAnimationFrame(draw);
+  }
+
+  // ---- touch and mouse ----------------------------------------------------
+  var fingers = {}, moved = 0, pinch = null;
+  function count() { return Object.keys(fingers).length; }
+  function starAt(px, py) {
+    var best = null, bd = 30 * 30;
+    stars.forEach(function (s) {
+      var d = (sx(s.x) - px) * (sx(s.x) - px) + (sy(s.y) - py) * (sy(s.y) - py);
+      if (d < bd) { bd = d; best = s; }
+    });
+    return best;
+  }
+  function lineAt(px, py) {       // a tap on one of the chosen star's lines travels along it
+    if (!selected) return null;
+    var best = null, bd = 16;
+    selected.near.forEach(function (n) {
+      var ax = sx(selected.x), ay = sy(selected.y), bx = sx(n.x), by = sy(n.y);
+      var len2 = (bx - ax) * (bx - ax) + (by - ay) * (by - ay) || 1;
+      var t = clamp(((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / len2, 0, 1);
+      var d = Math.sqrt(Math.pow(px - lerp(ax, bx, t), 2) + Math.pow(py - lerp(ay, by, t), 2));
+      if (d < bd) { bd = d; best = n; }
+    });
+    return best;
+  }
+  function zoomAt(px, py, factor) {
+    var lim = fitZoom().z;
+    var z = clamp(cam.z * factor, lim * 0.6, 4.5);
+    var wx = (px - W / 2) / cam.z + cam.x, wy = (py - H / 2 + cam.off) / cam.z + cam.y;
+    cam.z = z;
+    cam.x = wx - (px - W / 2) / z;
+    cam.y = wy - (py - H / 2 + cam.off) / z;
+  }
+
+  canvas.addEventListener("pointerdown", function (e) {
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    fingers[e.pointerId] = { x: e.clientX, y: e.clientY };
+    if (count() === 1) moved = 0;
+    if (count() === 2) {
+      var k = Object.keys(fingers), a = fingers[k[0]], b = fingers[k[1]];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) };
+      moved = 99;
+    }
+  });
+  canvas.addEventListener("pointermove", function (e) {
+    var f = fingers[e.pointerId];
+    if (!f) return;
+    var dx = e.clientX - f.x, dy = e.clientY - f.y;
+    f.x = e.clientX; f.y = e.clientY;
+    if (count() === 1) {
+      moved += Math.abs(dx) + Math.abs(dy);
+      if (moved > 8) {
+        flight = null; spark = null;
+        canvas.classList.add("dragging");
+        cam.x -= dx / cam.z; cam.y -= dy / cam.z;
+      }
+    } else if (count() === 2 && pinch) {
+      var k = Object.keys(fingers), a = fingers[k[0]], b = fingers[k[1]];
+      var d = Math.hypot(a.x - b.x, a.y - b.y);
+      flight = null; spark = null;
+      zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / (pinch.d || d));
+      pinch.d = d;
+    }
+  });
+  function lift(e) {
+    var had = fingers[e.pointerId];
+    delete fingers[e.pointerId];
+    canvas.classList.remove("dragging");
+    if (count() < 2) pinch = null;
+    if (!had || e.type === "pointercancel" || moved > 8) return;
+    var s = starAt(e.clientX, e.clientY) || lineAt(e.clientX, e.clientY);
+    if (s && s !== selected) choose(s);
+  }
+  canvas.addEventListener("pointerup", lift);
+  canvas.addEventListener("pointercancel", lift);
+  canvas.addEventListener("wheel", function (e) {
+    e.preventDefault();
+    flight = null; spark = null;
+    zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015));
+  }, { passive: false });
+
+  // ---- buttons and the list ----------------------------------------------
+  $("whole").addEventListener("click", wholeSky);
+  $("listbtn").addEventListener("click", function () { $("list").hidden = false; $("listclose").focus(); });
+  $("listclose").addEventListener("click", function () { $("list").hidden = true; });
+  (function buildList() {
+    var groups = $("groups");
+    TOPICS.concat([NO_TOPIC]).forEach(function (t) {
+      var mine = stars.filter(function (s) { return s.topic === t; });
+      if (!mine.length) return;
+      var g = make("div", "group");
+      var head = make("div", "topic");
+      head.style.color = t.color;
+      head.appendChild(make("span", "dot"));
+      head.appendChild(make("span", "", t.name));
+      g.appendChild(head);
+      mine.forEach(function (s) {
+        var b = make("button", "", s.text);
+        b.type = "button";
+        b.addEventListener("click", function () { $("list").hidden = true; choose(s); });
+        g.appendChild(b);
+      });
+      groups.appendChild(g);
+    });
+  })();
+
+  // ---- start --------------------------------------------------------------
+  function size() {
+    var scale = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * scale); canvas.height = Math.round(H * scale);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  }
+  window.addEventListener("resize", function () {
+    size();
+    if (!selected && !flight) { var f = fitZoom(); cam.x = f.x; cam.y = f.y; cam.z = f.z; cam.off = 40; }
+  });
+  size();
+  var f0 = fitZoom();
+  cam.x = f0.x; cam.y = f0.y; cam.z = f0.z; cam.off = 40;
+  showCard();
+  var m = /[#&]q=(\d+)/.exec(location.hash);      // a link such as ...#q=8 opens on that question
+  if (m && byId[m[1]]) { still = true; choose(byId[m[1]]); still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
+  requestAnimationFrame(draw);
+})();
+</script>
