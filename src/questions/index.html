@@ -39,12 +39,13 @@
   .asked { display: grid; gap: 10px; }
   .asked:empty { display: none; }
   .item { display: grid; gap: 4px; padding: 10px 14px; border-left: 3px solid var(--node-line); background: var(--node); border-radius: 0 8px 8px 0; animation: settle 0.25s ease; }
-  .item .top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  .item .top { display: flex; justify-content: space-between; gap: 4px 12px; align-items: center; flex-wrap: wrap; min-height: 36px; }
+  .item .right { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
   .item .said { overflow-wrap: anywhere; white-space: pre-wrap; }
   .state { font-size: 0.85rem; color: var(--muted); }
-  .item.sent .state { color: var(--green-ink); font-weight: 600; }
+  .item.sent .state { color: var(--green-ink); font-weight: 600; font-size: 1.05rem; }
   .item.failed { border-left-color: var(--red-ink); background: var(--red-tint); }
-  .item.failed .state { color: var(--red-ink); font-weight: 600; }
+  .item.failed .state { color: var(--red-ink); font-weight: 600; margin-right: 8px; }
   @keyframes settle { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { .item { animation: none; } }
 
@@ -57,7 +58,7 @@
   button.small { background: var(--surface); color: var(--red-ink); border-color: var(--red-ink); min-height: 36px; padding: 0 12px; font-size: 0.9rem; }
   button.small.dark { background: var(--fg); color: var(--bg); border-color: var(--fg); }
   button.quiet { background: transparent; color: var(--blue); border-color: transparent; min-height: 36px; padding: 0 8px; font-size: 0.9rem; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
-  .tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .tools:empty { display: none; }
   .item textarea { min-height: 44px; }
   textarea:focus-visible, button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
@@ -127,7 +128,7 @@
       item.busy = false;
       item.sent = item.text;                 // what the form now holds for this question
       item.el.className = "item sent";
-      item.state.textContent = item.edits > 0 ? "Sent ✓ (edited)" : "Sent ✓";
+      item.state.textContent = "✓";
       tools(item, null);
     }).catch(function () {
       item.busy = false;
@@ -137,7 +138,7 @@
     });
   }
 
-  // the small buttons under a question: Edit, and Try again when the last send failed
+  // the small buttons beside the check mark: Edit, and Try again when the last send failed
   function tools(item, failedPayload) {
     item.tools.textContent = "";
     if (failedPayload != null) {
@@ -162,7 +163,7 @@
     area.value = item.text;
     area.setAttribute("aria-label", "Edit question " + item.number);
     item.said.hidden = true;
-    item.el.insertBefore(area, item.tools);
+    item.el.appendChild(area);
     item.tools.textContent = "";
     var save = make("button", "small dark", "Save");
     var cancel = make("button", "quiet", "Cancel");
@@ -211,13 +212,15 @@
     var el = make("div", "item");
     var top = make("div", "top");
     top.appendChild(make("span", "lbl", "Question " + count));
+    var right = make("div", "right");
     var state = make("span", "state", "");
-    top.appendChild(state);
+    var bar = make("div", "tools");
+    right.appendChild(state);
+    right.appendChild(bar);
+    top.appendChild(right);
     el.appendChild(top);
     var said = make("p", "said", text);
     el.appendChild(said);
-    var bar = make("div", "tools");
-    el.appendChild(bar);
     asked.appendChild(el);
     var item = { number: count, el: el, state: state, said: said, tools: bar,
                  text: text, sent: null, pending: text, edits: 0, busy: false, editing: false };
