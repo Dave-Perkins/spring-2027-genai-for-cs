@@ -18,6 +18,7 @@
      them one blank for the next question. Enter sends the question to a Google Form and a new
      blank takes its place. There is no Submit button: each question is sent as it is asked. A sent question can be edited;
      the new wording goes to the form as a further row that names the wording it replaces.
+     Behind everything, a faint field of 0s and 1s in which a few bits flip now and then.
      Light only, on purpose: same look as the other course pages. */
   :root {
     --bg: #f6f7f5;
@@ -40,7 +41,8 @@
   }
   * { box-sizing: border-box; }
   body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 17px; line-height: 1.45; }
-  .wrap { max-width: 720px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 16px 45vh; display: grid; gap: 14px; }
+  #bits { position: fixed; left: 0; top: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+  .wrap { position: relative; z-index: 1; max-width: 720px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 16px 45vh; display: grid; gap: 14px; }
   p { margin: 0; }
   .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: grid; gap: 8px; min-width: 0; }
   .intro { background: var(--question); border-color: var(--question-line); text-wrap: pretty; }
@@ -77,6 +79,8 @@
 </style>
 </head>
 <body>
+
+<canvas id="bits" aria-hidden="true"></canvas>
 
 <div class="wrap">
   <div class="panel intro">
@@ -262,6 +266,77 @@
   $("add").addEventListener("click", enter);
 
   grow(box);
+})();
+
+// The background: a grid of faint 0s and 1s. Every so often a few of them flip, glow briefly, and
+// fade back. Only the cells that change are redrawn. With reduced motion on, nothing moves.
+(function () {
+  "use strict";
+  var canvas = document.getElementById("bits");
+  if (!canvas || !canvas.getContext) return;
+  var ctx = canvas.getContext("2d");
+  var CELL = 24, FAINT = 0.09, BRIGHT = 0.5, INK = "28, 90, 158";
+  var cols = 0, rows = 0, bits = [], hot = [], timer = null;
+  var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function cell(c, r, alpha) {
+    ctx.clearRect(c * CELL, r * CELL, CELL, CELL);
+    ctx.fillStyle = "rgba(" + INK + ", " + alpha + ")";
+    ctx.fillText(bits[r * cols + c] ? "1" : "0", c * CELL + CELL / 2, r * CELL + CELL / 2);
+  }
+
+  function build() {
+    var w = window.innerWidth, h = window.innerHeight;
+    var scale = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * scale);
+    canvas.height = Math.round(h * scale);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.font = '500 14px "IBM Plex Mono", Menlo, Consolas, monospace';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    cols = Math.ceil(w / CELL);
+    rows = Math.ceil(h / CELL);
+    bits = [];
+    hot = [];
+    for (var i = 0; i < cols * rows; i++) bits.push(Math.random() < 0.5 ? 1 : 0);
+    for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) cell(c, r, FAINT);
+  }
+
+  function tick() {
+    // cool the bits that flipped earlier
+    for (var i = hot.length - 1; i >= 0; i--) {
+      var hc = hot[i];
+      hc.a -= 0.05;
+      if (hc.a <= FAINT) { cell(hc.c, hc.r, FAINT); hot.splice(i, 1); }
+      else cell(hc.c, hc.r, hc.a);
+    }
+    // flip a few more
+    var flips = Math.max(1, Math.round(cols * rows / 900));
+    for (var k = 0; k < flips; k++) {
+      var c = Math.floor(Math.random() * cols), r = Math.floor(Math.random() * rows);
+      bits[r * cols + c] = 1 - bits[r * cols + c];
+      hot.push({ c: c, r: r, a: BRIGHT });
+      cell(c, r, BRIGHT);
+    }
+  }
+
+  function start() {
+    build();
+    if (timer) clearInterval(timer);
+    if (!still) timer = setInterval(function () { if (!document.hidden) tick(); }, 110);
+  }
+
+  var wait = null, lastW = 0;
+  window.addEventListener("resize", function () {
+    // phones fire resize when the address bar slides; only a change in width needs a new grid
+    if (window.innerWidth === lastW && window.innerHeight <= rows * CELL) return;
+    clearTimeout(wait);
+    wait = setTimeout(function () { lastW = window.innerWidth; start(); }, 150);
+  });
+  lastW = window.innerWidth;
+  start();
+  // draw once more when the page's own font has arrived, so the digits match the rest of the page
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { build(); });
 })();
 </script>
 </body>
