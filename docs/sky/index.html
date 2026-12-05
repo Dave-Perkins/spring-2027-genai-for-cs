@@ -14,7 +14,9 @@
   /* Layout: the whole screen is a night sky. Each question is a star, colored by topic, and lines
      join related questions. The chosen question is written out beside its star on a pill in the
      topic's color, and its lines light up. Tapping a line flies the camera along it to the question
-     at the other end. Two buttons at the top right give the whole sky and a plain list.
+     at the other end. A gray star in the middle, labeled "Ask your own question", opens a box for
+     typing one; it is sent to the Google Form, and appears to its author as a small gray star
+     beside the asking star. Two buttons at the top right give the whole sky and a plain list.
      Dark only, on purpose: it is a sky. PROTOTYPE: the questions below are invented. */
   :root {
     --page: #070b10;
@@ -43,6 +45,15 @@
   .tag { position: fixed; top: max(12px, env(safe-area-inset-top, 0px)); left: max(12px, env(safe-area-inset-left, 0px)); z-index: 3; font-family: var(--font-mono); font-size: 0.75rem; color: var(--muted); background: var(--card); border: 1px solid var(--card-line); border-radius: 999px; padding: 6px 12px; max-width: 46vw; }
 
   .pill { position: fixed; left: 0; top: 0; z-index: 1; max-width: min(360px, 78vw); padding: 11px 18px; border-radius: 24px; color: #0a0f15; font-weight: 600; font-size: 1.08rem; line-height: 1.3; text-wrap: pretty; pointer-events: none; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55); will-change: transform, opacity; }
+  .ask { position: fixed; left: 0; top: 0; z-index: 1; width: min(400px, 86vw); padding: 12px 14px 14px; border-radius: 20px; background: #dfe5ea; color: #0a0f15; display: grid; gap: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55); will-change: transform, opacity; }
+  .ask label { font-weight: 600; font-size: 1.08rem; }
+  .ask .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+  .ask textarea { font: inherit; color: #0a0f15; background: #ffffff; border: 1px solid #8794a0; border-radius: 10px; padding: 10px 12px; width: 100%; min-height: 48px; max-height: 30vh; resize: none; line-height: 1.35; display: block; }
+  .ask textarea:focus-visible { outline: 2px solid #1c5a9e; outline-offset: 1px; }
+  .ask button { background: #0a0f15; color: #ffffff; border: 0; border-radius: 10px; min-height: 48px; padding: 0 16px; font-weight: 600; }
+  .ask p { font-size: 0.9rem; color: #35424d; }
+  .ask p:empty { display: none; }
+  .pill small { display: block; font-size: 0.78rem; font-weight: 500; opacity: 0.75; margin-top: 3px; }
   .card { position: fixed; z-index: 2; left: 50%; transform: translateX(-50%); bottom: max(12px, env(safe-area-inset-bottom, 0px)); width: min(680px, calc(100% - 24px)); max-height: 46vh; overflow-y: auto; background: var(--card); border: 1px solid var(--card-line); border-radius: 14px; padding: 14px 16px; display: grid; gap: 10px; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
   .topic { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.07em; font-weight: 600; }
   .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 8px currentColor; background: currentColor; }
@@ -67,6 +78,14 @@
 
 <canvas id="sky" role="img" aria-label="A night sky in which each star is a question. The List button gives the same questions as text."></canvas>
 <div class="pill" id="pill" hidden></div>
+<div class="ask" id="ask" hidden>
+  <label for="askq">Ask your own question</label>
+  <div class="row">
+    <textarea id="askq" rows="1" enterkeyhint="send" autocomplete="off"></textarea>
+    <button type="button" id="asksend">Send</button>
+  </div>
+  <p id="askstatus" aria-live="polite"></p>
+</div>
 <div class="tag">Prototype: invented questions</div>
 <div class="bar">
   <button type="button" id="whole">Whole sky</button>
@@ -97,6 +116,13 @@
     { name: "Careers",            color: "#c9a6ff" }
   ];
   var NO_TOPIC = { name: "Not yet grouped", color: "#aab4bd" };
+  var ASK = { name: "Ask", color: "#dfe5ea" };
+  var MINE = { name: "Your questions", color: "#aab4bd" };
+  // The Google Form that receives new questions, one response per question.
+  var FORM = {
+    action: "https://docs.google.com/forms/d/e/1FAIpQLSciOcp-WgOvyyOZpEt556gC9amTB2JJUgKkG-V5ZMuVFiCXYA/formResponse",
+    question: "entry.742847560"
+  };
   // [id, topic index or -1, text]
   var QUESTIONS = [
     [1, 0, "What is actually happening inside a language model when it answers a question?"],
@@ -171,8 +197,8 @@
         s.x = s.topic.x + rad * Math.cos(ang) + (rand() - 0.5) * 24;
         s.y = s.topic.y + rad * Math.sin(ang) + (rand() - 0.5) * 24;
       } else {                   // not grouped yet: drifting near the middle, joined to nothing
-        s.x = -70 + 150 * loose + (rand() - 0.5) * 30;
-        s.y = 40 + (loose % 2 ? -70 : 60) + (rand() - 0.5) * 30;
+        s.x = (loose % 2 ? 190 : -190) + (rand() - 0.5) * 30;
+        s.y = (loose % 2 ? -100 : 110) + (rand() - 0.5) * 30;
         loose += 1;
       }
       stars.push(s);
@@ -202,6 +228,26 @@
     }
   });
   CROSS.forEach(function (pair) { if (byId[pair[0]] && byId[pair[1]]) join(byId[pair[0]], byId[pair[1]], true); });
+
+  // the star for asking, in the middle, and the asker's own questions around it
+  var askStar = { id: "ask", ask: true, topic: ASK, text: "Ask your own question", near: [], phase: 0, speed: 1, x: 0, y: 0 };
+  stars.push(askStar);
+  byId.ask = askStar;
+  var mine = [];
+  function addMine(text) {
+    var k = mine.length + 1, ang = k * 2.39996 + 0.9, rad = 78 + 15 * Math.sqrt(k);
+    var st = { id: "mine" + k, mine: true, topic: MINE, text: text, near: [], phase: k, speed: 0.9,
+               x: askStar.x + rad * Math.cos(ang), y: askStar.y + rad * Math.sin(ang) };
+    mine.push(st);
+    stars.push(st);
+    join(askStar, st, false);
+  }
+  function remember() {
+    try { localStorage.setItem("sky-my-questions", JSON.stringify(mine.map(function (m) { return m.text; }))); } catch (err) {}
+  }
+  try {
+    (JSON.parse(localStorage.getItem("sky-my-questions") || "[]") || []).forEach(function (t) { if (typeof t === "string") addMine(t); });
+  } catch (err) {}
 
   var dust = [];                 // far-off background stars
   (function () {
@@ -253,9 +299,16 @@
     var card = $("card"), pill = $("pill");
     card.textContent = "";
     card.scrollTop = 0;
-    pill.hidden = !selected;
-    if (selected) {
+    var asking = !!(selected && selected.ask), box = $("ask");
+    pill.hidden = !selected || asking;
+    box.hidden = !asking;
+    if (asking) {
+      box.style.opacity = "0";
+      pillSize = { w: box.offsetWidth, h: box.offsetHeight };
+      try { $("askq").focus({ preventScroll: true }); } catch (err) {}
+    } else if (selected) {
       pill.textContent = selected.text;
+      if (selected.mine) pill.appendChild(make("small", "", "Yours. It joins the sky once it is approved."));
       pill.style.background = selected.topic.color;
       pill.style.opacity = "0";
       pillSize = { w: pill.offsetWidth, h: pill.offsetHeight };
@@ -263,7 +316,7 @@
     card.hidden = !!selected;
     if (!selected) {
       card.appendChild(make("p", "qtext", "Every star is a question someone asked."));
-      card.appendChild(make("p", "hint", "Tap a star to read it. Then tap one of its lines to follow it to a related question."));
+      card.appendChild(make("p", "hint", "Tap a star to read it. Then tap one of its lines to follow it to a related question. The gray star in the middle is for asking your own."));
     }
   }
 
@@ -324,6 +377,8 @@
       var isSel = s === selected, isNear = selected && selected.near.indexOf(s) >= 0;
       var tw = still ? 1 : 0.86 + 0.14 * Math.sin(now / 1000 * s.speed + s.phase);
       var r = base * (isSel ? 1.9 : isNear ? 1.35 : 1);
+      if (s.ask) r = Math.max(r, base * 1.8);
+      if (s.mine) r *= 0.8;
       var g = ctx.createRadialGradient(x, y, 0, x, y, r * 4.2);
       g.addColorStop(0, s.topic.color); g.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.globalAlpha = (isSel ? 0.55 : 0.3) * tw;
@@ -335,6 +390,16 @@
       ctx.globalAlpha = 1;
       ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
       ctx.beginPath(); ctx.arc(x, y, r * 0.42, 0, 6.2832); ctx.fill();
+      if (s.ask) {                 // a plus sign, and its name
+        ctx.strokeStyle = "#0a0f15"; ctx.lineWidth = Math.max(1.6, r * 0.24);
+        ctx.beginPath(); ctx.moveTo(x - r * 0.5, y); ctx.lineTo(x + r * 0.5, y); ctx.moveTo(x, y - r * 0.5); ctx.lineTo(x, y + r * 0.5); ctx.stroke();
+        if (!isSel) {
+          ctx.font = '600 ' + clamp(12 + cam.z * 5, 13, 17) + 'px "IBM Plex Sans", Arial, sans-serif';
+          ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillStyle = "rgba(233, 238, 242, 0.95)";
+          ctx.fillText("Ask your own question", x, y + r + 18);
+        }
+      }
       if (isSel) {
         ctx.strokeStyle = "rgba(255, 255, 255, 0.85)"; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(x, y, r + 7, 0, 6.2832); ctx.stroke();
@@ -380,7 +445,7 @@
 
     // the chosen question, written out on a pill beside its star (below it on a narrow screen)
     if (selected) {
-      var pill = $("pill"), px0 = sx(selected.x), py0 = sy(selected.y), gap = base * 1.9 + 16;
+      var pill = selected.ask ? $("ask") : $("pill"), px0 = sx(selected.x), py0 = sy(selected.y), gap = base * 1.9 + 16;
       var left, top;
       if (px0 + gap + pillSize.w <= W - 12) { left = px0 + gap; top = py0 - pillSize.h / 2; }
       else if (px0 - gap - pillSize.w >= 12) { left = px0 - gap - pillSize.w; top = py0 - pillSize.h / 2; }
@@ -485,6 +550,42 @@
     zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015));
   }, { passive: false });
 
+  // ---- asking --------------------------------------------------------------
+  (function () {
+    var area = $("askq"), status = $("askstatus"), busy = false;
+    function measure() { var b = $("ask"); pillSize = { w: b.offsetWidth, h: b.offsetHeight }; }
+    function grow() { area.style.height = "auto"; area.style.height = (area.scrollHeight + 2) + "px"; measure(); }
+    function say(text) { status.textContent = text; measure(); }
+    function send() {
+      var text = area.value.replace(/\s+/g, " ").trim();
+      if (busy || text === "") return;
+      busy = true;
+      say("Sending\u2026");
+      var body = new URLSearchParams();
+      body.append(FORM.question, text);
+      // The form is on another site, so the browser will not show us its reply. A request that
+      // leaves without a network error is the most that can be confirmed from here.
+      fetch(FORM.action, { method: "POST", mode: "no-cors", body: body }).then(function () {
+        busy = false;
+        addMine(text);
+        remember();
+        area.value = "";
+        grow();
+        say("Sent \u2713  Your question will join the sky once it is approved. Ask another whenever you like.");
+      }).catch(function () {
+        busy = false;
+        say("Not sent. Check your connection and try again.");
+      });
+    }
+    area.addEventListener("input", grow);
+    area.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      send();
+    });
+    $("asksend").addEventListener("click", send);
+  })();
+
   // ---- buttons and the list ----------------------------------------------
   $("whole").addEventListener("click", wholeSky);
   $("listbtn").addEventListener("click", function () { $("list").hidden = false; $("listclose").focus(); });
@@ -525,7 +626,7 @@
   var f0 = fitZoom();
   cam.x = f0.x; cam.y = f0.y; cam.z = f0.z; cam.off = 40;
   showCard();
-  var m = /[#&]q=(\d+)/.exec(location.hash);      // a link such as ...#q=8 opens on that question
+  var m = /[#&]q=(\w+)/.exec(location.hash);      // a link such as ...#q=8 opens on that question
   if (m && byId[m[1]]) { still = true; choose(byId[m[1]]); still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
   requestAnimationFrame(draw);
 })();
