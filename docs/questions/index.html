@@ -16,7 +16,8 @@
 <style>
   /* Layout: the invitation across the top, then the questions already sent, numbered, and under
      them one blank for the next question. Enter sends the question to a Google Form and a new
-     blank takes its place. There is no Submit button: each question is sent as it is asked.
+     blank takes its place. There is no Submit button: each question is sent as it is asked. A sent question can be edited;
+     the new wording goes to the form as a further row that names the wording it replaces.
      Light only, on purpose: same look as the other course pages. */
   :root {
     --bg: #f6f7f5;
@@ -66,6 +67,11 @@
   textarea { display: block; width: 100%; min-height: 52px; max-height: 40vh; resize: none; overflow-y: auto; background: var(--surface); border: 1px solid var(--node-line); border-radius: 6px; padding: 12px; line-height: 1.4; }
   button { background: var(--fg); border: 1px solid var(--fg); color: var(--bg); font-weight: 600; border-radius: 6px; min-height: 52px; padding: 0 18px; cursor: pointer; }
   button.small { background: var(--surface); color: var(--red-ink); border-color: var(--red-ink); min-height: 36px; padding: 0 12px; font-size: 0.9rem; }
+  button.small.dark { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  button.quiet { background: transparent; color: var(--blue); border-color: transparent; min-height: 36px; padding: 0 8px; font-size: 0.9rem; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+  .tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .tools:empty { display: none; }
+  .item textarea { min-height: 44px; }
   textarea:focus-visible, button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 </style>
 </head>
@@ -108,39 +114,112 @@
     if (text != null) e.textContent = text;
     return e;
   }
+  function tidy(text) { return text.replace(/\s+/g, " ").trim(); }
 
   var box = $("q"), asked = $("asked");
   var count = 0;           // questions entered so far
 
-  function grow() {
-    box.style.height = "auto";
-    box.style.height = (box.scrollHeight + 2) + "px";
+  function grow(area) {
+    area.style.height = "auto";
+    area.style.height = (area.scrollHeight + 2) + "px";
+  }
+  function isEnter(e) {
+    if (e.key !== "Enter" || e.shiftKey) return false;
+    return !(e.isComposing || e.keyCode === 229);      // still choosing a character on some keyboards
   }
 
-  // Send one question. The form is on another site, so the browser will not show us its reply;
-  // a request that leaves without a network error is the most that can be confirmed from here.
-  function send(item, text) {
+  // Send one row to the form. The form is on another site, so the browser will not show us its
+  // reply; a request that leaves without a network error is the most that can be confirmed here.
+  function send(item, payload) {
+    item.busy = true;
     item.el.className = "item";
     item.state.textContent = "Sending…";
-    if (item.retry) { item.retry.remove(); item.retry = null; }
+    item.tools.textContent = "";
     var body = new URLSearchParams();
-    body.append(FORM.question, text);
+    body.append(FORM.question, payload);
     fetch(FORM.action, { method: "POST", mode: "no-cors", body: body }).then(function () {
+      item.busy = false;
+      item.sent = item.text;                 // what the form now holds for this question
       item.el.className = "item sent";
-      item.state.textContent = "Sent ✓";
+      item.state.textContent = item.edits > 0 ? "Sent ✓ (edited)" : "Sent ✓";
+      tools(item, null);
     }).catch(function () {
+      item.busy = false;
       item.el.className = "item failed";
       item.state.textContent = "Not sent";
-      item.retry = make("button", "small", "Try again");
-      item.retry.type = "button";
-      item.retry.addEventListener("click", function () { send(item, text); });
-      item.el.appendChild(item.retry);
+      tools(item, payload);
     });
   }
 
+  // the small buttons under a question: Edit, and Try again when the last send failed
+  function tools(item, failedPayload) {
+    item.tools.textContent = "";
+    if (failedPayload != null) {
+      var again = make("button", "small", "Try again");
+      again.type = "button";
+      again.addEventListener("click", function () { send(item, failedPayload); });
+      item.tools.appendChild(again);
+    }
+    var edit = make("button", "quiet", "Edit");
+    edit.type = "button";
+    edit.addEventListener("click", function () { startEdit(item); });
+    item.tools.appendChild(edit);
+  }
+
+  // A sent row cannot be changed from here, so an edit sends a new row that names the one it
+  // replaces:   new wording  [replaces: old wording]
+  function startEdit(item) {
+    if (item.busy || item.editing) return;
+    item.editing = true;
+    var area = make("textarea");
+    area.rows = 1;
+    area.value = item.text;
+    area.setAttribute("aria-label", "Edit question " + item.number);
+    item.said.hidden = true;
+    item.el.insertBefore(area, item.tools);
+    item.tools.textContent = "";
+    var save = make("button", "small dark", "Save");
+    var cancel = make("button", "quiet", "Cancel");
+    save.type = "button"; cancel.type = "button";
+    item.tools.appendChild(save);
+    item.tools.appendChild(cancel);
+
+    function close() {
+      item.editing = false;
+      area.remove();
+      item.said.hidden = false;
+    }
+    function stop() {
+      close();
+      tools(item, item.el.className.indexOf("failed") >= 0 ? item.pending : null);
+      box.focus();
+    }
+    function keep() {
+      var text = tidy(area.value);
+      if (text === "" || text === item.text) return stop();
+      close();
+      item.text = text;
+      item.said.textContent = text;
+      if (item.sent != null) { item.edits += 1; item.pending = text + "  [replaces: " + item.sent + "]"; }
+      else item.pending = text;              // the first version never arrived, so this is the first
+      send(item, item.pending);
+      box.focus();
+    }
+    area.addEventListener("input", function () { grow(area); });
+    area.addEventListener("keydown", function (e) {
+      if (isEnter(e)) { e.preventDefault(); keep(); }
+      else if (e.key === "Escape") stop();
+    });
+    save.addEventListener("click", keep);
+    cancel.addEventListener("click", stop);
+    grow(area);
+    area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
+  }
+
   function enter() {
-    var text = box.value.replace(/\s+/g, " ").trim();
-    if (text === "") { box.value = ""; grow(); box.focus(); return; }
+    var text = tidy(box.value);
+    if (text === "") { box.value = ""; grow(box); box.focus(); return; }
     count += 1;
 
     var el = make("div", "item");
@@ -149,15 +228,20 @@
     var state = make("span", "state", "");
     top.appendChild(state);
     el.appendChild(top);
-    el.appendChild(make("p", "said", text));
+    var said = make("p", "said", text);
+    el.appendChild(said);
+    var bar = make("div", "tools");
+    el.appendChild(bar);
     asked.appendChild(el);
-    send({ el: el, state: state, retry: null }, text);
+    var item = { number: count, el: el, state: state, said: said, tools: bar,
+                 text: text, sent: null, pending: text, edits: 0, busy: false, editing: false };
+    send(item, text);
 
     // the new blank
     box.value = "";
-    grow();
+    grow(box);
     $("qlabel").textContent = "Question " + (count + 1);
-    $("hint").textContent = "Got another? Keep going for as long as you like. When you are done, just close this page.";
+    $("hint").textContent = "Got another? Keep going for as long as you like. You can edit any question above. When you are done, just close this page.";
     box.focus();
     // keep the blank in view; the earlier questions drift up and off the screen
     setTimeout(function () {
@@ -166,16 +250,15 @@
     }, 30);
   }
 
-  box.addEventListener("input", grow);
+  box.addEventListener("input", function () { grow(box); });
   box.addEventListener("keydown", function (e) {
-    if (e.key !== "Enter" || e.shiftKey) return;
-    if (e.isComposing || e.keyCode === 229) return;      // still choosing a character on some keyboards
+    if (!isEnter(e)) return;
     e.preventDefault();
     enter();
   });
   $("add").addEventListener("click", enter);
 
-  grow();
+  grow(box);
 })();
 </script>
 </body>
