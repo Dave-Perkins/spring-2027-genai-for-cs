@@ -1,0 +1,166 @@
+<title>Course Questions</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+  /* Layout: the invitation across the top, then the questions already sent, numbered, and under
+     them one blank for the next question. Enter sends the question to a Google Form and a new
+     blank takes its place. There is no Submit button: each question is sent as it is asked.
+     Light only, on purpose: same look as the other course pages. */
+  :root {
+    --bg: #f6f7f5;
+    --surface: #ffffff;
+    --fg: #1d2420;
+    --muted: #5d6963;
+    --line: #d6dcd8;
+    --node: #eef1ee;
+    --node-line: #8e9a93;
+    --blue: #1c5a9e;
+    --blue-tint: #dbe7f4;
+    --red-tint: #f3dcd9;
+    --red-ink: #8a2a23;
+    --green-ink: #1f5a40;
+    --question: #e6ebe7;
+    --question-line: #c5cec8;
+    --font-body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "IBM Plex Mono", "SF Mono", Menlo, Consolas, monospace;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 17px; line-height: 1.45; }
+  .wrap { max-width: 720px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 16px 45vh; display: grid; gap: 14px; }
+  p { margin: 0; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: grid; gap: 8px; min-width: 0; }
+  .intro { background: var(--question); border-color: var(--question-line); text-wrap: pretty; }
+  .intro .lead { font-size: 1.35rem; font-weight: 600; line-height: 1.3; }
+  .lbl { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+  .hint { color: var(--muted); font-size: 0.9rem; }
+
+  .asked { display: grid; gap: 10px; }
+  .asked:empty { display: none; }
+  .item { display: grid; gap: 4px; padding: 10px 14px; border-left: 3px solid var(--node-line); background: var(--node); border-radius: 0 8px 8px 0; animation: settle 0.25s ease; }
+  .item .top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  .item .said { overflow-wrap: anywhere; white-space: pre-wrap; }
+  .state { font-size: 0.85rem; color: var(--muted); }
+  .item.sent .state { color: var(--green-ink); font-weight: 600; }
+  .item.failed { border-left-color: var(--red-ink); background: var(--red-tint); }
+  .item.failed .state { color: var(--red-ink); font-weight: 600; }
+  @keyframes settle { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .item { animation: none; } }
+
+  .blank { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+  .blank .lbl { color: var(--blue); }
+  .entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+  textarea, button { font: inherit; color: inherit; }
+  textarea { display: block; width: 100%; min-height: 52px; max-height: 40vh; resize: none; overflow-y: auto; background: var(--surface); border: 1px solid var(--node-line); border-radius: 6px; padding: 12px; line-height: 1.4; }
+  button { background: var(--fg); border: 1px solid var(--fg); color: var(--bg); font-weight: 600; border-radius: 6px; min-height: 52px; padding: 0 18px; cursor: pointer; }
+  button.small { background: var(--surface); color: var(--red-ink); border-color: var(--red-ink); min-height: 36px; padding: 0 12px; font-size: 0.9rem; }
+  textarea:focus-visible, button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+</style>
+
+<div class="wrap">
+  <div class="panel intro">
+    <p class="lead">Please submit any number of questions!</p>
+    <p>I would like to know what questions you have about generative AI itself, and the ways that it can support our efforts to become better computer scientists, along with any other questions that you have. No limits! Thanks so much for your time.</p>
+  </div>
+
+  <div class="asked" id="asked" aria-live="polite"></div>
+
+  <div class="panel blank" id="blank">
+    <label class="lbl" for="q" id="qlabel">Question 1</label>
+    <div class="entry">
+      <textarea id="q" rows="1" maxlength="1500" enterkeyhint="send" autocomplete="off"></textarea>
+      <button type="button" id="add">Send</button>
+    </div>
+    <p class="hint" id="hint">Type a question and press Enter. A new blank will appear for your next one.</p>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---- settings -----------------------------------------------------------
+  // The Google Form that receives the questions, one response per question.
+  var FORM = {
+    action: "https://docs.google.com/forms/d/e/1FAIpQLSciOcp-WgOvyyOZpEt556gC9amTB2JJUgKkG-V5ZMuVFiCXYA/formResponse",
+    question: "entry.742847560"
+  };
+  // -------------------------------------------------------------------------
+
+  function $(id) { return document.getElementById(id); }
+  function make(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  var box = $("q"), asked = $("asked");
+  var count = 0;           // questions entered so far
+
+  function grow() {
+    box.style.height = "auto";
+    box.style.height = (box.scrollHeight + 2) + "px";
+  }
+
+  // Send one question. The form is on another site, so the browser will not show us its reply;
+  // a request that leaves without a network error is the most that can be confirmed from here.
+  function send(item, text) {
+    item.el.className = "item";
+    item.state.textContent = "Sending…";
+    if (item.retry) { item.retry.remove(); item.retry = null; }
+    var body = new URLSearchParams();
+    body.append(FORM.question, text);
+    fetch(FORM.action, { method: "POST", mode: "no-cors", body: body }).then(function () {
+      item.el.className = "item sent";
+      item.state.textContent = "Sent ✓";
+    }).catch(function () {
+      item.el.className = "item failed";
+      item.state.textContent = "Not sent";
+      item.retry = make("button", "small", "Try again");
+      item.retry.type = "button";
+      item.retry.addEventListener("click", function () { send(item, text); });
+      item.el.appendChild(item.retry);
+    });
+  }
+
+  function enter() {
+    var text = box.value.replace(/\s+/g, " ").trim();
+    if (text === "") { box.value = ""; grow(); box.focus(); return; }
+    count += 1;
+
+    var el = make("div", "item");
+    var top = make("div", "top");
+    top.appendChild(make("span", "lbl", "Question " + count));
+    var state = make("span", "state", "");
+    top.appendChild(state);
+    el.appendChild(top);
+    el.appendChild(make("p", "said", text));
+    asked.appendChild(el);
+    send({ el: el, state: state, retry: null }, text);
+
+    // the new blank
+    box.value = "";
+    grow();
+    $("qlabel").textContent = "Question " + (count + 1);
+    $("hint").textContent = "Got another? Keep going for as long as you like. When you are done, just close this page.";
+    box.focus();
+    // keep the blank in view; the earlier questions drift up and off the screen
+    setTimeout(function () {
+      try { $("blank").scrollIntoView({ block: "center", behavior: "smooth" }); }
+      catch (err) { $("blank").scrollIntoView(false); }
+    }, 30);
+  }
+
+  box.addEventListener("input", grow);
+  box.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" || e.shiftKey) return;
+    if (e.isComposing || e.keyCode === 229) return;      // still choosing a character on some keyboards
+    e.preventDefault();
+    enter();
+  });
+  $("add").addEventListener("click", enter);
+
+  grow();
+})();
+</script>
