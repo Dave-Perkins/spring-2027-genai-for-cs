@@ -298,7 +298,7 @@
       else cell(hc.c, hc.r, hc.a);
     }
     // flip a few more
-    owed += cols * rows / 3600;            // about one flip per 3600 cells each tick
+    owed += cols * rows / 14400;           // about one flip per 14400 cells each tick
     var flips = Math.floor(owed);
     owed -= flips;
     for (var k = 0; k < flips; k++) {
