@@ -83,7 +83,7 @@
       <textarea id="q" rows="1" enterkeyhint="send" autocomplete="off"></textarea>
       <button type="button" id="add">Send</button>
     </div>
-    <p class="hint" id="hint">When you are done, just close this page.</p>
+    <p class="hint" id="hint">When you are done submitting questions, just close the page.</p>
   </div>
 </div>
 
@@ -235,7 +235,7 @@
     box.value = "";
     grow(box);
     $("qlabel").textContent = "Question " + (count + 1);
-    $("hint").textContent = "When you are done, just close this page.";
+    $("hint").textContent = "When you are done submitting questions, just close the page.";
     box.focus();
     // keep the blank in view; the earlier questions drift up and off the screen
     setTimeout(function () {
