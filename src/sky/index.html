@@ -3,8 +3,8 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <style>
   /* Layout: the whole screen is a night sky. Each question is a star, colored by topic, and lines
-     join related questions. A card at the bottom shows the chosen question and the questions it is
-     linked to; choosing one flies the camera along the line. Two buttons at the top right give the
+     join related questions. The chosen question is written out beside its star on a pill in the
+     topic's color. A card at the bottom lists the questions it is linked to; choosing one flies the camera along the line. Two buttons at the top right give the
      whole sky and a plain list.
      Dark only, on purpose: it is a sky. PROTOTYPE: the questions below are invented. */
   :root {
@@ -33,6 +33,7 @@
   .bar button { background: var(--card); border: 1px solid var(--card-line); border-radius: 999px; min-height: 44px; padding: 0 16px; font-weight: 500; }
   .tag { position: fixed; top: max(12px, env(safe-area-inset-top, 0px)); left: max(12px, env(safe-area-inset-left, 0px)); z-index: 3; font-family: var(--font-mono); font-size: 0.75rem; color: var(--muted); background: var(--card); border: 1px solid var(--card-line); border-radius: 999px; padding: 6px 12px; max-width: 46vw; }
 
+  .pill { position: fixed; left: 0; top: 0; z-index: 1; max-width: min(360px, 78vw); padding: 11px 18px; border-radius: 24px; color: #0a0f15; font-weight: 600; font-size: 1.08rem; line-height: 1.3; text-wrap: pretty; pointer-events: none; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55); will-change: transform, opacity; }
   .card { position: fixed; z-index: 2; left: 50%; transform: translateX(-50%); bottom: max(12px, env(safe-area-inset-bottom, 0px)); width: min(680px, calc(100% - 24px)); max-height: 46vh; overflow-y: auto; background: var(--card); border: 1px solid var(--card-line); border-radius: 14px; padding: 14px 16px; display: grid; gap: 10px; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
   .topic { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.07em; font-weight: 600; }
   .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 8px currentColor; background: currentColor; }
@@ -54,6 +55,7 @@
 </style>
 
 <canvas id="sky" role="img" aria-label="A night sky in which each star is a question. The List button gives the same questions as text."></canvas>
+<div class="pill" id="pill" hidden></div>
 <div class="tag">Prototype: invented questions</div>
 <div class="bar">
   <button type="button" id="whole">Whole sky</button>
@@ -200,7 +202,7 @@
   var canvas = $("sky"), ctx = canvas.getContext("2d");
   var W = 0, H = 0;
   var cam = { x: 0, y: 0, z: 0.5, off: 0 };     // off: how far above center the focus sits, in pixels
-  var flight = null, selected = null, spark = null;
+  var flight = null, selected = null, spark = null, pillSize = { w: 0, h: 0 };
   var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function sx(wx) { return (wx - cam.x) * cam.z + W / 2; }
@@ -237,9 +239,16 @@
 
   // ---- the card -----------------------------------------------------------
   function showCard() {
-    var card = $("card");
+    var card = $("card"), pill = $("pill");
     card.textContent = "";
     card.scrollTop = 0;
+    pill.hidden = !selected;
+    if (selected) {
+      pill.textContent = selected.text;
+      pill.style.background = selected.topic.color;
+      pill.style.opacity = "0";
+      pillSize = { w: pill.offsetWidth, h: pill.offsetHeight };
+    }
     if (!selected) {
       card.appendChild(make("p", "qtext", "Every star is a question someone asked."));
       card.appendChild(make("p", "hint", "Tap a star to read it. Then follow a line to a related question."));
@@ -250,7 +259,6 @@
     topic.appendChild(make("span", "dot"));
     topic.appendChild(make("span", "", selected.topic.name));
     card.appendChild(topic);
-    card.appendChild(make("p", "qtext", selected.text));
     if (!selected.near.length) {
       card.appendChild(make("p", "hint", "This question has not been linked to others yet."));
       return;
@@ -356,6 +364,18 @@
         ctx.fillStyle = "rgba(233, 238, 242, 0.82)";
         ctx.fillText(short(n.text), x + (right ? 14 : -14), y - 14);
       });
+    }
+
+    // the chosen question, written out on a pill beside its star (below it on a narrow screen)
+    if (selected) {
+      var pill = $("pill"), px0 = sx(selected.x), py0 = sy(selected.y), gap = base * 1.9 + 16;
+      var left, top;
+      if (px0 + gap + pillSize.w <= W - 12) { left = px0 + gap; top = py0 - pillSize.h / 2; }
+      else if (px0 - gap - pillSize.w >= 12) { left = px0 - gap - pillSize.w; top = py0 - pillSize.h / 2; }
+      else { left = clamp(px0 - pillSize.w / 2, 12, Math.max(12, W - 12 - pillSize.w)); top = py0 + gap; }
+      var arriving = flight ? clamp((now - flight.t0) / flight.T, 0, 1) : 1;
+      pill.style.opacity = String(arriving * arriving);
+      pill.style.transform = "translate(" + Math.round(left) + "px, " + Math.round(top) + "px)";
     }
 
     // a spark that rides the line during a flight
