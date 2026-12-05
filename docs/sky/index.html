@@ -17,7 +17,8 @@
      at the other end. A gray star in the middle, labeled "Ask your own question", opens a box for
      typing one; it is sent to the Google Form, and appears to its author as a small gray star
      beside the asking star. Two buttons at the top right give the whole sky and a plain list.
-     Dark only, on purpose: it is a sky. PROTOTYPE: the questions below are invented. */
+     The questions come from the published "Sky" tab of the responses Sheet and are
+     re-read every minute. Dark only, on purpose: it is a sky. */
   :root {
     --page: #070b10;
     --card: rgba(16, 23, 30, 0.92);
@@ -86,7 +87,7 @@
   </div>
   <p id="askstatus" aria-live="polite"></p>
 </div>
-<div class="tag">Prototype: invented questions</div>
+<div class="tag" id="tag">Demo: invented questions</div>
 <div class="bar">
   <button type="button" id="whole">Whole sky</button>
   <button type="button" id="listbtn">List</button>
@@ -105,57 +106,53 @@
 (function () {
   "use strict";
 
-  // ---- data ---------------------------------------------------------------
-  // PROTOTYPE: invented questions. Later these come from the approved tab of the responses Sheet,
-  // one row per question with its topic and the questions it links to.
-  var TOPICS = [
-    { name: "How models work",    color: "#8fb8ff" },
-    { name: "Coding with AI",     color: "#7fe0b0" },
-    { name: "Learning",           color: "#ffd27a" },
-    { name: "Ethics and society", color: "#ff9f9a" },
-    { name: "Careers",            color: "#c9a6ff" }
-  ];
-  var NO_TOPIC = { name: "Not yet grouped", color: "#aab4bd" };
-  var ASK = { name: "Ask", color: "#dfe5ea" };
-  var MINE = { name: "Your questions", color: "#aab4bd" };
+  // ---- settings -----------------------------------------------------------
+  // The published "Sky" tab of the responses Sheet: one row per approved question, with the
+  // columns  id, question, topic, links  (links: ids of related questions, separated by commas).
+  var SHEET = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQ5ukBs3Lls3vy_PNOOTjFdeCkduAidgWLU6urRuIG0whm1XCaBJrkzR2MrQoI_x0kXFwePk1Q7PgLm/pub?gid=1660132810&single=true&output=csv";
+  var REFRESH = 60000;           // how often to look for newly approved questions, in milliseconds
   // The Google Form that receives new questions, one response per question.
   var FORM = {
     action: "https://docs.google.com/forms/d/e/1FAIpQLSciOcp-WgOvyyOZpEt556gC9amTB2JJUgKkG-V5ZMuVFiCXYA/formResponse",
     question: "entry.742847560"
   };
-  // [id, topic index or -1, text]
-  var QUESTIONS = [
-    [1, 0, "What is actually happening inside a language model when it answers a question?"],
-    [2, 0, "What is a token, and why do models count in tokens instead of words?"],
-    [3, 0, "Why do models sometimes make things up with total confidence?"],
-    [4, 0, "How is a model trained, and what does it mean that training has a cutoff date?"],
-    [5, 0, "What is the difference between a model and a chatbot built on top of it?"],
-    [6, 0, "Why does the same prompt give a different answer each time?"],
-    [7, 1, "When should I let AI write code, and when should I write it myself?"],
-    [8, 1, "How do I check that AI-written code is actually correct?"],
-    [9, 1, "What makes a good prompt for a programming task?"],
-    [10, 1, "Can AI help me understand a large codebase I did not write?"],
-    [11, 1, "How do coding agents differ from autocomplete?"],
-    [12, 1, "Will debugging skills still matter if AI can find bugs?"],
-    [13, 2, "How can I use AI to learn without letting it do my thinking for me?"],
-    [14, 2, "Where is the line between getting help and cheating?"],
-    [15, 2, "Can AI be a good tutor for theory courses, like proofs?"],
-    [16, 2, "How do I know when I really understand something, and when the AI just explained it well?"],
-    [17, 2, "Will we be allowed to use AI on assignments in this course?"],
-    [18, 3, "Who is responsible when AI-written code causes harm?"],
-    [19, 3, "Whose work were these models trained on, and is that fair?"],
-    [20, 3, "How much energy does all of this use?"],
-    [21, 3, "Can a model be biased, and how would we detect it?"],
-    [22, 3, "What should never be pasted into a chatbot?"],
-    [23, 4, "Will there still be jobs for new programmers in five years?"],
-    [24, 4, "Which CS skills become more valuable because of AI?"],
-    [25, 4, "How are companies actually using these tools today?"],
-    [26, 4, "Should I mention AI tools on my resume?"],
-    [27, -1, "Is it possible to run a model on my own laptop?"],
-    [28, -1, "What surprised you most about these tools?"]
+  var PALETTE = ["#8fb8ff", "#7fe0b0", "#ffd27a", "#ff9f9a", "#c9a6ff", "#7fd6e8", "#f5a3d0", "#c3d977"];
+  var NO_TOPIC = { name: "Not yet grouped", color: "#aab4bd" };
+  var ASK = { name: "Ask", color: "#dfe5ea" };
+  var MINE = { name: "Your questions", color: "#aab4bd" };
+
+  // Adding #demo to the address shows these invented questions in place of the Sheet.
+  var DEMO = /[#&]demo\b/.test(location.hash);
+  var DEMO_ROWS = [
+    [1, "What is actually happening inside a language model when it answers a question?", "How models work", ""],
+    [2, "What is a token, and why do models count in tokens instead of words?", "How models work", ""],
+    [3, "Why do models sometimes make things up with total confidence?", "How models work", "8, 16"],
+    [4, "How is a model trained, and what does it mean that training has a cutoff date?", "How models work", "19"],
+    [5, "What is the difference between a model and a chatbot built on top of it?", "How models work", ""],
+    [6, "Why does the same prompt give a different answer each time?", "How models work", "9"],
+    [7, "When should I let AI write code, and when should I write it myself?", "Coding with AI", "13"],
+    [8, "How do I check that AI-written code is actually correct?", "Coding with AI", "18"],
+    [9, "What makes a good prompt for a programming task?", "Coding with AI", ""],
+    [10, "Can AI help me understand a large codebase I did not write?", "Coding with AI", ""],
+    [11, "How do coding agents differ from autocomplete?", "Coding with AI", "25"],
+    [12, "Will debugging skills still matter if AI can find bugs?", "Coding with AI", "24"],
+    [13, "How can I use AI to learn without letting it do my thinking for me?", "Learning", ""],
+    [14, "Where is the line between getting help and cheating?", "Learning", "22"],
+    [15, "Can AI be a good tutor for theory courses, like proofs?", "Learning", ""],
+    [16, "How do I know when I really understand something, and when the AI just explained it well?", "Learning", ""],
+    [17, "Will we be allowed to use AI on assignments in this course?", "Learning", ""],
+    [18, "Who is responsible when AI-written code causes harm?", "Ethics and society", ""],
+    [19, "Whose work were these models trained on, and is that fair?", "Ethics and society", ""],
+    [20, "How much energy does all of this use?", "Ethics and society", ""],
+    [21, "Can a model be biased, and how would we detect it?", "Ethics and society", ""],
+    [22, "What should never be pasted into a chatbot?", "Ethics and society", ""],
+    [23, "Will there still be jobs for new programmers in five years?", "Careers", ""],
+    [24, "Which CS skills become more valuable because of AI?", "Careers", ""],
+    [25, "How are companies actually using these tools today?", "Careers", ""],
+    [26, "Should I mention AI tools on my resume?", "Careers", ""],
+    [27, "Is it possible to run a model on my own laptop?", "", ""],
+    [28, "What surprised you most about these tools?", "", ""]
   ];
-  // links between questions in different topics; links inside a topic are drawn automatically
-  var CROSS = [[3, 8], [8, 18], [7, 13], [12, 24], [3, 16], [4, 19], [11, 25], [6, 9], [14, 22]];
   // -------------------------------------------------------------------------
 
   function $(id) { return document.getElementById(id); }
@@ -165,7 +162,7 @@
     if (text != null) e.textContent = text;
     return e;
   }
-  function rng(seed) {          // a small repeatable random source, so the sky looks the same each visit
+  function rng(seed) {          // a small repeatable random source, so a star keeps its place
     return function () {
       seed |= 0; seed = seed + 0x6D2B79F5 | 0;
       var t = Math.imul(seed ^ seed >>> 15, 1 | seed);
@@ -173,81 +170,134 @@
       return ((t ^ t >>> 14) >>> 0) / 4294967296;
     };
   }
+  function seedOf(id) { var h = 7; for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0; return h; }
   function lerp(a, b, t) { return a + (b - a) * t; }
   function ease(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  // an edited question arrives as  "new wording  [replaces: old wording]"; show the new wording
+  function clean(text) { return String(text).replace(/\s*\[replaces: [\s\S]*\]\s*$/, "").replace(/\s+/g, " ").trim(); }
+
+  // ---- reading the Sheet --------------------------------------------------
+  function parseCSV(text) {
+    var table = [], row = [], cell = "", quoted = false;
+    for (var i = 0; i < text.length; i++) {
+      var c = text[i];
+      if (quoted) {
+        if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; }
+        else cell += c;
+      } else if (c === '"') quoted = true;
+      else if (c === ",") { row.push(cell); cell = ""; }
+      else if (c === "\n" || c === "\r") {
+        if (c === "\r" && text[i + 1] === "\n") i++;
+        row.push(cell); cell = ""; table.push(row); row = [];
+      } else cell += c;
+    }
+    if (cell !== "" || row.length) { row.push(cell); table.push(row); }
+    return table;
+  }
+  function toRows(table) {
+    var out = [], seen = {};
+    table.forEach(function (r, i) {
+      var id = String(r[0] == null ? "" : r[0]).trim(), text = clean(r[1] == null ? "" : r[1]);
+      if (i === 0 && id.toLowerCase() === "id") return;        // the header row
+      if (id === "" || text === "" || seen[id]) return;
+      seen[id] = true;
+      out.push({ id: id, text: text, topic: String(r[2] == null ? "" : r[2]).replace(/\s+/g, " ").trim(),
+                 links: String(r[3] == null ? "" : r[3]).split(/[,;\s]+/).filter(function (x) { return x !== ""; }) });
+    });
+    return out;
+  }
 
   // ---- lay out the sky ----------------------------------------------------
-  var rand = rng(290);
-  var stars = [], byId = {}, links = [];
-  TOPICS.forEach(function (t, i) {
-    var a = -Math.PI / 2 + i * 2 * Math.PI / TOPICS.length;
-    t.x = 540 * Math.cos(a);
-    t.y = 390 * Math.sin(a);
-  });
-  (function place() {
-    var counts = {}, seen = {}, loose = 0;
-    QUESTIONS.forEach(function (q) { counts[q[1]] = (counts[q[1]] || 0) + 1; });
-    QUESTIONS.forEach(function (q) {
-      var s = { id: q[0], topic: q[1] >= 0 ? TOPICS[q[1]] : NO_TOPIC, text: q[2], near: [], phase: rand() * 6.28, speed: 0.6 + rand() * 0.9 };
-      if (q[1] >= 0) {
-        var k = seen[q[1]] = (seen[q[1]] || 0) + 1;
-        var ang = k * 2.39996 + q[1] * 1.3;
-        var rad = 52 + 118 * Math.sqrt((k - 0.5) / counts[q[1]]);
-        s.x = s.topic.x + rad * Math.cos(ang) + (rand() - 0.5) * 24;
-        s.y = s.topic.y + rad * Math.sin(ang) + (rand() - 0.5) * 24;
-      } else {                   // not grouped yet: drifting near the middle, joined to nothing
-        s.x = (loose % 2 ? 190 : -190) + (rand() - 0.5) * 30;
-        s.y = (loose % 2 ? -100 : 110) + (rand() - 0.5) * 30;
-        loose += 1;
-      }
-      stars.push(s);
-      byId[s.id] = s;
-    });
-  })();
-  function join(a, b, cross) {
-    links.push({ a: a, b: b, cross: cross });
+  var TOPICS = [], stars = [], byId = {}, links = [], mine = [], mineTexts = [];
+  var askStar = { id: "ask", ask: true, topic: ASK, text: "Ask your own question", near: [], phase: 0, speed: 1, x: 0, y: 0 };
+  try {
+    (JSON.parse(localStorage.getItem("sky-my-questions") || "[]") || []).forEach(function (t) { if (typeof t === "string") mineTexts.push(t); });
+  } catch (err) {}
+
+  function join(a, b) {
+    if (a === b || a.near.indexOf(b) >= 0) return;
+    links.push({ a: a, b: b, cross: a.topic !== b.topic });
     a.near.push(b); b.near.push(a);
   }
-  // inside each topic, join the stars with the shortest set of lines that connects them all
-  TOPICS.forEach(function (t) {
-    var group = stars.filter(function (s) { return s.topic === t; });
-    if (group.length < 2) return;
-    var inTree = [group[0]], rest = group.slice(1);
-    while (rest.length) {
-      var best = null;
-      inTree.forEach(function (u) {
-        rest.forEach(function (v) {
-          var d = (u.x - v.x) * (u.x - v.x) + (u.y - v.y) * (u.y - v.y);
-          if (!best || d < best.d) best = { u: u, v: v, d: d };
-        });
-      });
-      join(best.u, best.v, false);
-      inTree.push(best.v);
-      rest.splice(rest.indexOf(best.v), 1);
-    }
-  });
-  CROSS.forEach(function (pair) { if (byId[pair[0]] && byId[pair[1]]) join(byId[pair[0]], byId[pair[1]], true); });
-
-  // the star for asking, in the middle, and the asker's own questions around it
-  var askStar = { id: "ask", ask: true, topic: ASK, text: "Ask your own question", near: [], phase: 0, speed: 1, x: 0, y: 0 };
-  stars.push(askStar);
-  byId.ask = askStar;
-  var mine = [];
+  // one of the asker's own questions: a small gray star beside the asking star
   function addMine(text) {
     var k = mine.length + 1, ang = k * 2.39996 + 0.9, rad = 78 + 15 * Math.sqrt(k);
     var st = { id: "mine" + k, mine: true, topic: MINE, text: text, near: [], phase: k, speed: 0.9,
                x: askStar.x + rad * Math.cos(ang), y: askStar.y + rad * Math.sin(ang) };
     mine.push(st);
     stars.push(st);
-    join(askStar, st, false);
+    join(askStar, st);
   }
-  function remember() {
-    try { localStorage.setItem("sky-my-questions", JSON.stringify(mine.map(function (m) { return m.text; }))); } catch (err) {}
+  function noteMine(text) {
+    mineTexts.push(text);
+    try { localStorage.setItem("sky-my-questions", JSON.stringify(mineTexts)); } catch (err) {}
+    addMine(text);
   }
-  try {
-    (JSON.parse(localStorage.getItem("sky-my-questions") || "[]") || []).forEach(function (t) { if (typeof t === "string") addMine(t); });
-  } catch (err) {}
+
+  // Build the whole sky from the rows. A star's place depends only on its topic and on how many
+  // questions came before it there, so the stars already in the sky stay put as others arrive.
+  function build(rows) {
+    TOPICS = []; stars = [askStar]; byId = { ask: askStar }; links = []; mine = [];
+    askStar.near = [];
+    var named = {}, loose = [];
+    rows.forEach(function (r) {
+      var key = r.topic.toLowerCase();
+      if (key && !named[key]) named[key] = { name: r.topic, members: [] };
+    });
+    TOPICS = Object.keys(named).sort().map(function (key, i) { named[key].color = PALETTE[i % PALETTE.length]; return named[key]; });
+    rows.forEach(function (r) {
+      var jitter = rng(seedOf(r.id));
+      var st = { id: r.id, text: r.text, near: [], linkIds: r.links, jx: (jitter() - 0.5) * 24, jy: (jitter() - 0.5) * 24,
+                 phase: jitter() * 6.28, speed: 0.6 + jitter() * 0.9 };
+      var key = r.topic.toLowerCase();
+      if (key) { st.topic = named[key]; named[key].members.push(st); } else { st.topic = NO_TOPIC; loose.push(st); }
+      stars.push(st);
+      byId[st.id] = st;
+    });
+
+    var maxR = 0, n = TOPICS.length;
+    TOPICS.forEach(function (t) { t.r = 44 + 30 * Math.sqrt(t.members.length); maxR = Math.max(maxR, t.r); });
+    var looseR = loose.length ? 150 + 26 * Math.sqrt(loose.length) : 130;
+    var rx = Math.max(520, looseR + maxR + 90, n > 2 ? (maxR + 45) / Math.sin(Math.PI / n) : 0), ry = rx * 0.72;
+    TOPICS.forEach(function (t, i) {
+      var a = -Math.PI / 2 + i * 2 * Math.PI / n;
+      t.x = rx * Math.cos(a);
+      t.y = ry * Math.sin(a);
+      t.members.forEach(function (st, k) {
+        var ang = (k + 1) * 2.39996 + i * 1.3, rad = 22 + 30 * Math.sqrt(k + 1);
+        st.x = t.x + rad * Math.cos(ang) + st.jx;
+        st.y = t.y + rad * Math.sin(ang) + st.jy;
+      });
+      // join the stars of a topic with the shortest set of lines that connects them all
+      var inTree = t.members.slice(0, 1), rest = t.members.slice(1);
+      while (rest.length) {
+        var best = null;
+        inTree.forEach(function (u) {
+          rest.forEach(function (v) {
+            var d = (u.x - v.x) * (u.x - v.x) + (u.y - v.y) * (u.y - v.y);
+            if (!best || d < best.d) best = { u: u, v: v, d: d };
+          });
+        });
+        join(best.u, best.v);
+        inTree.push(best.v);
+        rest.splice(rest.indexOf(best.v), 1);
+      }
+    });
+    loose.forEach(function (st, k) {   // not grouped yet: a loose ring around the middle, joined to nothing
+      var ang = k * 2.39996 + 0.4, rad = 150 + 26 * Math.sqrt(k);
+      st.x = rad * Math.cos(ang) + st.jx;
+      st.y = rad * 0.8 * Math.sin(ang) + st.jy;
+    });
+    // the links written in the Sheet
+    stars.forEach(function (st) {
+      (st.linkIds || []).forEach(function (id) { if (byId[id]) join(st, byId[id]); });
+    });
+    // the asker's own questions, until they show up in the sky itself
+    mineTexts.forEach(function (text) {
+      if (!rows.some(function (r) { return r.text === text; })) addMine(text);
+    });
+  }
 
   var dust = [];                 // far-off background stars
   (function () {
@@ -260,6 +310,7 @@
   var W = 0, H = 0;
   var cam = { x: 0, y: 0, z: 0.5, off: 0 };     // off: how far above center the focus sits, in pixels
   var flight = null, selected = null, spark = null, pillSize = { w: 0, h: 0 };
+  var state = "loading";       // loading, ready, or error
   var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function sx(wx) { return (wx - cam.x) * cam.z + W / 2; }
@@ -268,7 +319,7 @@
   function fitZoom() {
     var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     stars.forEach(function (s) { x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); y0 = Math.min(y0, s.y); y1 = Math.max(y1, s.y); });
-    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Math.min(W / (x1 - x0 + 160), (H - 150) / (y1 - y0 + 160)) };
+    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Math.min(1.25, W / (x1 - x0 + 160), (H - 150) / (y1 - y0 + 160)) };
   }
 
   function fly(x, y, z, off, from, to) {
@@ -315,8 +366,15 @@
     }
     card.hidden = !!selected;
     if (!selected) {
-      card.appendChild(make("p", "qtext", "Every star is a question someone asked."));
-      card.appendChild(make("p", "hint", "Tap a star to read it. Then tap one of its lines to follow it to a related question. The gray star in the middle is for asking your own."));
+      if (state === "loading") {
+        card.appendChild(make("p", "qtext", "Loading the questions\u2026"));
+      } else if (stars.length - mine.length <= 1) {
+        card.appendChild(make("p", "qtext", state === "error" ? "The questions could not be loaded." : "No questions are in the sky yet."));
+        card.appendChild(make("p", "hint", state === "error" ? "You can still ask your own: tap the gray star in the middle." : "Tap the gray star in the middle to ask the first one."));
+      } else {
+        card.appendChild(make("p", "qtext", "Every star is a question someone asked."));
+        card.appendChild(make("p", "hint", "Tap a star to read it. Then tap one of its lines to follow it to a related question. The gray star in the middle is for asking your own."));
+      }
     }
   }
 
@@ -365,7 +423,7 @@
     TOPICS.forEach(function (t) {
       ctx.globalAlpha = fade;
       ctx.fillStyle = t.color;
-      ctx.fillText(t.name.toUpperCase(), sx(t.x), sy(t.y - 205));
+      ctx.fillText(t.name.toUpperCase(), sx(t.x), sy(t.y - t.r - 34));
     });
     ctx.globalAlpha = 1;
 
@@ -567,8 +625,7 @@
       // leaves without a network error is the most that can be confirmed from here.
       fetch(FORM.action, { method: "POST", mode: "no-cors", body: body }).then(function () {
         busy = false;
-        addMine(text);
-        remember();
+        noteMine(text);
         area.value = "";
         grow();
         say("Sent \u2713  Your question will join the sky once it is approved. Ask another whenever you like.");
@@ -590,8 +647,9 @@
   $("whole").addEventListener("click", wholeSky);
   $("listbtn").addEventListener("click", function () { $("list").hidden = false; $("listclose").focus(); });
   $("listclose").addEventListener("click", function () { $("list").hidden = true; });
-  (function buildList() {
+  function buildList() {
     var groups = $("groups");
+    groups.textContent = "";
     TOPICS.concat([NO_TOPIC]).forEach(function (t) {
       var mine = stars.filter(function (s) { return s.topic === t; });
       if (!mine.length) return;
@@ -609,7 +667,7 @@
       });
       groups.appendChild(g);
     });
-  })();
+  }
 
   // ---- start --------------------------------------------------------------
   function size() {
@@ -622,12 +680,47 @@
     size();
     if (!selected && !flight) { var f = fitZoom(); cam.x = f.x; cam.y = f.y; cam.z = f.z; cam.off = 40; }
   });
+  function frame() { var f = fitZoom(); cam.x = f.x; cam.y = f.y; cam.z = f.z; cam.off = 40; }
+  function show(rows, first) {
+    var keep = selected ? selected.id : null;
+    build(rows);
+    buildList();
+    selected = keep && byId[keep] ? byId[keep] : null;
+    if (first || (!selected && !flight)) frame();
+    showCard();
+  }
+  var lastText = null;
+  function load() {
+    fetch(SHEET, { cache: "no-store" }).then(function (r) {
+      if (!r.ok) throw new Error("not ok");
+      return r.text();
+    }).then(function (text) {
+      if (/^\s*</.test(text)) throw new Error("not a table");     // a web page, not the published tab
+      var first = state !== "ready";
+      state = "ready";
+      if (text === lastText) { if (first) showCard(); return; }
+      lastText = text;
+      show(toRows(parseCSV(text)), first);
+    }).catch(function () {
+      if (state !== "ready") { state = "error"; showCard(); }
+    });
+  }
+
   size();
-  var f0 = fitZoom();
-  cam.x = f0.x; cam.y = f0.y; cam.z = f0.z; cam.off = 40;
-  showCard();
-  var m = /[#&]q=(\w+)/.exec(location.hash);      // a link such as ...#q=8 opens on that question
-  if (m && byId[m[1]]) { still = true; choose(byId[m[1]]); still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
+  build([]);
+  buildList();
+  frame();
+  if (DEMO) {
+    state = "ready";
+    show(toRows(DEMO_ROWS), true);
+  } else {
+    $("tag").hidden = true;
+    showCard();
+    load();
+    setInterval(function () { if (!document.hidden) load(); }, REFRESH);
+  }
+  var m = /[#&]q=(\w+)/.exec(location.hash);      // with #demo&q=8 the demo opens on that question
+  if (m && byId[m[1]]) { var was = still; still = true; choose(byId[m[1]]); still = was; }
   requestAnimationFrame(draw);
 })();
 </script>
