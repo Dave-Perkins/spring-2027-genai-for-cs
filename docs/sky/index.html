@@ -372,6 +372,7 @@
         card.appendChild(make("p", "qtext", state === "error" ? "The questions could not be loaded." : "No questions are in the sky yet."));
         card.appendChild(make("p", "hint", state === "error" ? "You can still ask your own: tap the gray star in the middle." : "Tap the gray star in the middle to ask the first one."));
       } else {
+        card.appendChild(make("p", "qtext", "I am collecting the questions that you hope our AI course will answer."));
         card.appendChild(make("p", "qtext", "Every star is a question someone asked."));
         card.appendChild(make("p", "hint", "Tap a star to read it. Then tap one of its lines to follow it to a related question. The gray star in the middle is for asking your own."));
       }
@@ -595,6 +596,8 @@
     if (!had || e.type === "pointercancel" || moved > 8) return;
     var s = starAt(e.clientX, e.clientY) || lineAt(e.clientX, e.clientY);
     if (s && s !== selected) choose(s);
+    // a tap on empty sky with nothing typed in the asking box closes it and shows the whole sky
+    else if (!s && selected && selected.ask && $("askq").value.trim() === "") wholeSky();
   }
   canvas.addEventListener("pointerup", lift);
   canvas.addEventListener("mousemove", function (e) {
