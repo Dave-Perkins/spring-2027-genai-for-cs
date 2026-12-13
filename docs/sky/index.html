@@ -16,7 +16,7 @@
      topic's color, and its lines light up. Tapping a line flies the camera along it to the question
      at the other end. A gray star in the middle, labeled "Ask your own question", opens a box for
      typing one; it is sent to the Google Form, and appears to its author as a small gray star
-     beside the asking star. Two buttons at the top right give the whole sky and a plain list.
+     beside the asking star, which its author can remove. Two buttons at the top right give the whole sky and a plain list.
      The questions come from the published "Sky" tab of the responses Sheet and are
      re-read every minute. Dark only, on purpose: it is a sky. */
   :root {
@@ -55,6 +55,8 @@
   .ask p { font-size: 0.9rem; color: #35424d; }
   .ask p:empty { display: none; }
   .pill small { display: block; font-size: 0.78rem; font-weight: 500; opacity: 0.75; margin-top: 3px; }
+  .pill button { display: block; pointer-events: auto; margin-top: 10px; background: #0a0f15; color: #ffffff; border: 0; border-radius: 999px; min-height: 44px; padding: 0 18px; font-size: 0.95rem; font-weight: 600; }
+  .pill button:focus-visible { outline-color: #0a0f15; }
   .card { position: fixed; z-index: 2; left: 50%; transform: translateX(-50%); bottom: max(12px, env(safe-area-inset-bottom, 0px)); width: min(680px, calc(100% - 24px)); max-height: 46vh; overflow-y: auto; background: var(--card); border: 1px solid var(--card-line); border-radius: 14px; padding: 14px 16px; display: grid; gap: 10px; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
   .topic { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.07em; font-weight: 600; }
   .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 8px currentColor; background: currentColor; }
@@ -209,7 +211,7 @@
   }
 
   // ---- lay out the sky ----------------------------------------------------
-  var TOPICS = [], stars = [], byId = {}, links = [], mine = [], mineTexts = [];
+  var TOPICS = [], stars = [], byId = {}, links = [], mine = [], mineTexts = [], lastRows = [];
   var askStar = { id: "ask", ask: true, topic: ASK, text: "Ask your own question", near: [], phase: 0, speed: 1, x: 0, y: 0 };
   try {
     (JSON.parse(localStorage.getItem("sky-my-questions") || "[]") || []).forEach(function (t) { if (typeof t === "string") mineTexts.push(t); });
@@ -233,6 +235,16 @@
     mineTexts.push(text);
     try { localStorage.setItem("sky-my-questions", JSON.stringify(mineTexts)); } catch (err) {}
     addMine(text);
+  }
+  // Remove takes one of the asker's own stars out of this browser. It does not withdraw the
+  // question from the form, which has already received it.
+  function dropMine(st) {
+    var i = mineTexts.indexOf(st.text);
+    if (i >= 0) mineTexts.splice(i, 1);
+    try { localStorage.setItem("sky-my-questions", JSON.stringify(mineTexts)); } catch (err) {}
+    build(lastRows);
+    buildList();
+    wholeSky();
   }
 
   // Build the whole sky from the rows. A star's place depends only on its topic and on how many
@@ -359,7 +371,13 @@
       try { $("askq").focus({ preventScroll: true }); } catch (err) {}
     } else if (selected) {
       pill.textContent = selected.text;
-      if (selected.mine) pill.appendChild(make("small", "", "Yours. It joins the sky once it is approved."));
+      if (selected.mine) {
+        pill.appendChild(make("small", "", "Yours. It joins the sky once it is approved."));
+        var rm = make("button", "", "Remove"), own = selected;
+        rm.type = "button";
+        rm.addEventListener("click", function () { dropMine(own); });
+        pill.appendChild(rm);
+      }
       pill.style.background = selected.topic.color;
       pill.style.opacity = "0";
       pillSize = { w: pill.offsetWidth, h: pill.offsetHeight };
@@ -685,6 +703,7 @@
   function frame() { var f = fitZoom(); cam.x = f.x; cam.y = f.y; cam.z = f.z; cam.off = 40; }
   function show(rows, first) {
     var keep = selected ? selected.id : null;
+    lastRows = rows;
     build(rows);
     buildList();
     selected = keep && byId[keep] ? byId[keep] : null;
