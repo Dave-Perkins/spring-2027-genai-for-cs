@@ -331,6 +331,8 @@
   function fitZoom() {
     var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     stars.forEach(function (s) { x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); y0 = Math.min(y0, s.y); y1 = Math.max(y1, s.y); });
+    // a topic's name sits above its stars, so make room for it too
+    TOPICS.forEach(function (t) { x0 = Math.min(x0, t.x - 90); x1 = Math.max(x1, t.x + 90); y0 = Math.min(y0, t.y - t.r - 48); });
     return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Math.min(1.25, W / (x1 - x0 + 160), (H - 150) / (y1 - y0 + 160)) };
   }
 
