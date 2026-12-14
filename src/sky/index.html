@@ -108,6 +108,9 @@
     action: "https://docs.google.com/forms/d/e/1FAIpQLSciOcp-WgOvyyOZpEt556gC9amTB2JJUgKkG-V5ZMuVFiCXYA/formResponse",
     question: "entry.742847560"
   };
+  // The order of the topics around the sky, clockwise from the top. A topic not named here follows
+  // the ones that are, in alphabetical order. Colors do not depend on this order.
+  var ORDER = ["Careers", "Coding", "Education", "Safety", "Tech", "Ethics"];
   var PALETTE = ["#8fb8ff", "#7fe0b0", "#ffd27a", "#ff9f9a", "#c9a6ff", "#7fd6e8", "#f5a3d0", "#c3d977"];
   var NO_TOPIC = { name: "Not yet grouped", color: "#aab4bd" };
   var ASK = { name: "Ask", color: "#dfe5ea" };
@@ -248,6 +251,9 @@
       if (key && !named[key]) named[key] = { name: r.topic, members: [] };
     });
     TOPICS = Object.keys(named).sort().map(function (key, i) { named[key].color = PALETTE[i % PALETTE.length]; return named[key]; });
+    var wanted = ORDER.map(function (name) { return name.toLowerCase(); });
+    function place(t) { var k = wanted.indexOf(t.name.toLowerCase()); return k < 0 ? wanted.length : k; }
+    TOPICS.sort(function (a, b) { return place(a) - place(b); });
     rows.forEach(function (r) {
       var jitter = rng(seedOf(r.id));
       var st = { id: r.id, text: r.text, near: [], linkIds: r.links, jx: (jitter() - 0.5) * 24, jy: (jitter() - 0.5) * 24,
