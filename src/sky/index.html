@@ -301,10 +301,40 @@
     });
   }
 
-  var dust = [];                 // far-off background stars
+  // Far-off background stars, with a tilted band of them like the Milky Way. The band's soft glow
+  // is painted once onto a small canvas of its own (a quarter of full size) and stretched each frame.
+  var dust = [], wash = document.createElement("canvas");
   (function () {
-    var r2 = rng(7);
-    for (var i = 0; i < 420; i++) dust.push({ x: (r2() - 0.5) * 3600, y: (r2() - 0.5) * 2800, r: 0.4 + r2() * 1.1, a: 0.15 + r2() * 0.45 });
+    var r2 = rng(7), TINTS = ["200, 215, 235", "236, 226, 208", "188, 204, 255"], i;
+    function gauss() { return (r2() + r2() + r2() + r2() - 2) / 0.577; }
+    function add(x, y, r, a) { dust.push({ x: x, y: y, r: r, c: "rgba(" + TINTS[Math.floor(r2() * 3)] + ", " + a.toFixed(2) + ")" }); }
+    for (i = 0; i < 420; i++) add((r2() - 0.5) * 3600, (r2() - 0.5) * 2800, 0.5 + r2() * 1.2, 0.3 + r2() * 0.5);
+
+    var tilt = -0.36, ux = Math.cos(tilt), uy = Math.sin(tilt);    // the band rises toward the right
+    for (i = 0; i < 1700; i++) {
+      var t = (r2() - 0.5) * 4000, g = gauss() * (r2() < 0.75 ? 95 : 240);
+      add(ux * t - uy * g, uy * t + ux * g, 0.3 + r2() * 0.8, 0.3 + r2() * 0.55);
+    }
+
+    wash.width = 900; wash.height = 700;
+    var wc = wash.getContext("2d");
+    function blob(bt, bg, rad, color, a) {
+      var x = (ux * bt - uy * bg) / 4 + 450, y = (uy * bt + ux * bg) / 4 + 350;
+      var gr = wc.createRadialGradient(x, y, 0, x, y, rad);
+      gr.addColorStop(0, "rgba(" + color + ", " + a.toFixed(3) + ")"); gr.addColorStop(1, "rgba(" + color + ", 0)");
+      wc.fillStyle = gr;
+      wc.beginPath(); wc.arc(x, y, rad, 0, 6.2832); wc.fill();
+    }
+    for (i = 0; i < 340; i++) {       // light: warm along the middle, blue toward the edges, fading at the ends
+      var bt = (r2() - 0.5) * 3900, core = r2() < 0.5;
+      var bg = gauss() * (core ? 45 : 120), rad = 34 + r2() * 50;
+      blob(bt, bg, rad, core ? "232, 222, 205" : "165, 188, 240", (0.012 + r2() * 0.016) * (1 - Math.pow(Math.abs(bt) / 1950, 3)));
+    }
+    wc.globalCompositeOperation = "destination-out";
+    for (i = 0; i < 45; i++) {        // a broken dark lane just off the middle
+      var lt = (r2() - 0.5) * 3600, lg = 30 + gauss() * 22;
+      blob(lt, lg, 10 + r2() * 22, "0, 0, 0", 0.05 + r2() * 0.08);
+    }
   })();
 
   // ---- camera -------------------------------------------------------------
@@ -411,12 +441,14 @@
 
     // far stars move less than near ones, which gives the flight its depth
     var zb = 0.55 + cam.z * 0.18;
+    ctx.drawImage(wash, (-1800 - cam.x * 0.3) * zb + W / 2, (-1400 - cam.y * 0.3) * zb + H / 2, 3600 * zb, 2800 * zb);
     for (var i = 0; i < dust.length; i++) {
       var d = dust[i];
       var px = (d.x - cam.x * 0.3) * zb + W / 2, py = (d.y - cam.y * 0.3) * zb + H / 2;
       if (px < -4 || px > W + 4 || py < -4 || py > H + 4) continue;
-      ctx.fillStyle = "rgba(200, 215, 235, " + d.a + ")";
-      ctx.beginPath(); ctx.arc(px, py, d.r, 0, 6.2832); ctx.fill();
+      ctx.fillStyle = d.c;
+      if (d.r < 0.9) ctx.fillRect(px - d.r, py - d.r, d.r * 2, d.r * 2);     // the smallest are quicker as squares
+      else { ctx.beginPath(); ctx.arc(px, py, d.r, 0, 6.2832); ctx.fill(); }
     }
 
     // lines
