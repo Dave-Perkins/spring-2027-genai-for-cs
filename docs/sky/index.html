@@ -400,6 +400,8 @@
   }
 
   // ---- drawing ------------------------------------------------------------
+  // a question's star is a little bigger for each line that reaches it
+  function grow(s) { return s.ask || s.mine ? 1 : 1 + 0.07 * Math.min(s.near.length, 8); }
   function short(text) { return text.length > 34 ? text.slice(0, 32).replace(/\s+\S*$/, "") + "…" : text; }
 
   function draw(now) {
@@ -432,8 +434,8 @@
     ctx.lineCap = "round";
     links.forEach(function (l) {
       var hot = selected && (l.a === selected || l.b === selected);
-      ctx.strokeStyle = hot ? "rgba(235, 242, 250, 0.85)" : (l.cross ? "rgba(190, 205, 225, 0.16)" : "rgba(190, 205, 225, 0.3)");
-      ctx.lineWidth = hot ? 2.4 : 1;
+      ctx.strokeStyle = hot ? "rgba(235, 242, 250, 0.9)" : (l.cross ? "rgba(190, 205, 225, 0.34)" : "rgba(190, 205, 225, 0.52)");
+      ctx.lineWidth = hot ? 3.2 : 1.7;
       ctx.beginPath(); ctx.moveTo(sx(l.a.x), sy(l.a.y)); ctx.lineTo(sx(l.b.x), sy(l.b.y)); ctx.stroke();
     });
 
@@ -449,13 +451,13 @@
     ctx.globalAlpha = 1;
 
     // stars
-    var base = 3 + 2 * Math.min(cam.z, 2);
+    var base = 3.8 + 2.4 * Math.min(cam.z, 2);
     stars.forEach(function (s) {
       var x = sx(s.x), y = sy(s.y);
       if (x < -60 || x > W + 60 || y < -60 || y > H + 60) return;
       var isSel = s === selected, isNear = selected && selected.near.indexOf(s) >= 0;
       var tw = still ? 1 : 0.86 + 0.14 * Math.sin(now / 1000 * s.speed + s.phase);
-      var r = base * (isSel ? 1.9 : isNear ? 1.35 : 1);
+      var r = base * grow(s) * (isSel ? 1.9 : isNear ? 1.35 : 1);
       if (s.ask) r = Math.max(r, base * 1.8);
       if (s.mine) r *= 0.8;
       var g = ctx.createRadialGradient(x, y, 0, x, y, r * 4.2);
@@ -524,7 +526,7 @@
 
     // the chosen question, written out on a pill beside its star (below it on a narrow screen)
     if (selected) {
-      var pill = selected.ask ? $("ask") : $("pill"), px0 = sx(selected.x), py0 = sy(selected.y), gap = base * 1.9 + 16;
+      var pill = selected.ask ? $("ask") : $("pill"), px0 = sx(selected.x), py0 = sy(selected.y), gap = base * 1.9 * grow(selected) + 16;
       var left, top;
       if (px0 + gap + pillSize.w <= W - 12) { left = px0 + gap; top = py0 - pillSize.h / 2; }
       else if (px0 - gap - pillSize.w >= 12) { left = px0 - gap - pillSize.w; top = py0 - pillSize.h / 2; }
